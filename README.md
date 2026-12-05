@@ -1,13 +1,17 @@
-# LUCARIO EXP
+<div align="center">
+  <img src="icon128.png" alt="Icono de LUCARIO EXP" width="88">
 
-**Versión:** 2.4.8.3  
-**Plataforma:** Extensión Chromium (Manifest V3) para Laraigo
+  <h1>LUCARIO EXP</h1>
+  <p><strong>Asistente de atención de tickets para Laraigo</strong></p>
+  <p>📦 Versión <strong>2.5.9</strong> · 🌐 Chrome y Edge · 🧩 Manifest V3</p>
+  <p><a href="#instalación">Instalación</a> · <a href="#flujo-de-uso">Flujo de uso</a> · <a href="#laboratorio-de-pruebas">Simulador</a></p>
+</div>
 
-## Descripción
+---
 
-LUCARIO EXP es una extensión de apoyo a la atención de tickets. Reúne operaciones de identificación de conversaciones, preparación y envío de respuestas, gestión de plantillas, seguimiento y cierre de tickets dentro de una misma herramienta.
+## 🎫 Funciones
 
-## Funciones
+LUCARIO EXP reúne en un solo panel el contexto de la conversación, las respuestas y plantillas, el seguimiento y el cierre de tickets.
 
 | Función | Comportamiento |
 | --- | --- |
@@ -23,7 +27,7 @@ LUCARIO EXP es una extensión de apoyo a la atención de tickets. Reúne operaci
 | Notificaciones | Utiliza notificaciones del navegador en los flujos previstos por la extensión. |
 | Simulador | Proporciona un entorno local para revisar interacciones sin utilizar tickets reales. |
 
-## Flujo de uso
+## 🧭 Flujo de uso
 
 1. Abrir Laraigo y seleccionar un ticket.
 2. Revisar los datos detectados y los mensajes de la conversación.
@@ -32,15 +36,15 @@ LUCARIO EXP es una extensión de apoyo a la atención de tickets. Reúne operaci
 5. Enviar, si corresponde, la consulta adicional e iniciar la espera de tres minutos.
 6. Permitir que se cumplan las condiciones de cierre o utilizar **Cerrar ya** con confirmación.
 
-## Instalación
+## 📦 Instalación
 
-1. Extraer el archivo ZIP.
+1. Descarga el proyecto con **Code → Download ZIP** y extrae el archivo.
 2. Abrir `chrome://extensions` o `edge://extensions`.
 3. Activar **Modo de desarrollador**.
 4. Seleccionar **Cargar descomprimida** y elegir la carpeta que contiene `manifest.json`.
 5. Abrir Laraigo con una sesión autorizada.
 
-## Archivos principales
+## 🗂️ Archivos principales
 
 - `manifest.json`: permisos, registro de scripts y configuración de la extensión.
 - `content.js`: obtención de contexto del ticket, operaciones de respuesta, plantillas, seguimiento y cierre.
@@ -54,20 +58,20 @@ LUCARIO EXP es una extensión de apoyo a la atención de tickets. Reúne operaci
 - `docs/SELECCION_PLANTILLAS.md`: reglas de clasificación por Submotivo y Servicio.
 - `docs/CAMBIOS.md`: registro de cambios de mantenimiento.
 
-## Consideraciones operativas
+## 🛡️ Consideraciones operativas
 
 La extensión puede emitir mensajes y cerrar tickets. Utilizar únicamente con autorización y verificar el ticket seleccionado antes de confirmar acciones. No incluir datos de clientes ni credenciales en paquetes compartidos.
 
 **Estado de validación:** el propietario informa que ya probó las funciones de operación. En la preparación de este paquete se comprobó la sintaxis de los scripts, sin repetir pruebas reales contra Laraigo.
 
-## Laboratorio de pruebas
+## 🧪 Laboratorio de pruebas
 
-Abre `simulador.html` y utiliza el panel **PRUEBAS LUCARIO**. Consulta `docs/SIMULADOR.md` para el catálogo de pruebas y las limitaciones.
+Abre `simulador.html` y utiliza el panel **PRUEBAS LUCARIO**. Consulta la [guía del simulador](docs/SIMULADOR.md) para el catálogo de pruebas y las limitaciones.
 
-## Código de autorización
+## 🔑 Código de autorización
 
 Para tickets con `Submotivo: Reenvío de señal`, el panel Cierre incorpora un formulario de código y SN/MAC que prepara la plantilla en el editor existente. Consulta [`docs/CODIGOS_AUTORIZACION.md`](docs/CODIGOS_AUTORIZACION.md) para reglas y pruebas.
 
 ### Contador diario y cambio de computadora
 
-El generador de autorización reinicia el consecutivo cada día según la hora de Perú. Para continuar en otra computadora sin perder la secuencia, utiliza **Códigos → Exportar/Importar respaldo**, o ajusta **Códigos usados hoy** al total ya emitido. Consulta `docs/CONTADOR_Y_NAVIDAD.md` para la guía y las limitaciones. Se incluye una decoración navideña estática y ligera, manteniendo el estilo azul/cian.
+El generador de autorización reinicia el consecutivo cada día según la hora de Perú. Para continuar en otra computadora sin perder la secuencia, utiliza **Códigos → Exportar/Importar respaldo**, o ajusta **Códigos usados hoy** al total ya emitido. Consulta la [guía del contador diario](docs/CONTADOR_Y_NAVIDAD.md) para la guía y las limitaciones.
