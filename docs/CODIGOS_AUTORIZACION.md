@@ -4,7 +4,7 @@
 
 El botón **Código de autorización** aparece en **Cierre** únicamente cuando el formato del ticket contiene `Submotivo: Reenvío de señal` (sin depender del campo `Servicio`).
 
-En la franja **Cod. asesor** puedes configurar el identificador de asesor. El valor inicial es `E758940`.
+El código se toma del perfil que el asesor registra al abrir LUCARIO EXP.
 
 Al pulsar el botón, rellena **SN/MAC a retirar**, **SN/MAC a instalar** y el **Motivo** de la lista, o selecciona **Otro** para introducir el motivo manualmente. Al confirmar **Generar plantilla**, se genera el siguiente consecutivo y se inserta la plantilla en el **editor existente de Cierre**; después puedes usar los botones existentes **Copiar plantilla** o **Enviar plantilla**.
 
@@ -12,13 +12,13 @@ Al pulsar el botón, rellena **SN/MAC a retirar**, **SN/MAC a instalar** y el **
 
 ```text
 MESA MULTISKILL HITSS - CODIGO AUTORIZACION
-SE AUTORIZA CÓDIGO: 1E75894026112026A
+SE AUTORIZA CÓDIGO: 1E00000126112026A
 SN/MAC A RETIRAR:
 ABC123456
 SN/MAC A INSTALAR:
 XYZ987654
 MOTIVO: EQUIPO NO REGISTRA
-REALIZADO POR: EDUARDO LIMA
+REALIZADO POR: ASESOR DE EJEMPLO
 ```
 
 El código tiene la forma `[CONSECUTIVO][COD_ASESOR][DDMMAAAA][LETRA]`, donde la fecha se obtiene de la zona horaria `America/Lima`. Los números impares llevan `A` y los pares `B`. El contador no se reinicia al cambiar el día.

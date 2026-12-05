@@ -18,8 +18,80 @@
 //   BLOQUE 12: INTERFAZ GRÁFICA DE USUARIO (PANEL LUCARIO Y MINI-CUBO)
 // ============================================================================
 
-(function () {
+(async function () {
   'use strict';
+
+  const PROFILE_KEY = 'lucario_advisor_profile_v1';
+
+  function parseAdvisorProfile(value) {
+    const name = String(value?.name || '').trim();
+    const code = String(value?.code || '').trim().toUpperCase();
+    return name.length > 0 && name.length <= 60 && /^[A-Z0-9]{1,24}$/.test(code)
+      ? { name, code } : null;
+  }
+
+  function readAdvisorProfile() {
+    try { return parseAdvisorProfile(JSON.parse(localStorage.getItem(PROFILE_KEY))); }
+    catch { return null; }
+  }
+
+  function requestAdvisorProfile() {
+    return new Promise((resolve) => {
+      const form = document.createElement('form');
+      form.id = 'lc-advisor-setup';
+      form.setAttribute('aria-labelledby', 'lc-advisor-setup-title');
+      form.innerHTML = `
+        <h2 id="lc-advisor-setup-title">Configura tu perfil de asesor</h2>
+        <p>Ingresa tu nombre y código para activar LUCARIO EXP.</p>
+        <label for="lc-profile-name">Nombre completo</label>
+        <input id="lc-profile-name" name="advisorName" required maxlength="60" autocomplete="name">
+        <label for="lc-profile-code">Código de asesor</label>
+        <input id="lc-profile-code" name="advisorCode" required maxlength="24" pattern="[A-Za-z0-9]+"
+               title="Usa solo letras y números" autocapitalize="characters" autocomplete="off" spellcheck="false">
+        <button type="submit">Guardar y continuar</button>
+        <p role="alert" id="lc-profile-error"></p>
+      `;
+      const statusWhileLocked = (message, sender, respond) => {
+        if (message?.type === 'GET_TAB_STATUS' || message?.type === 'SET_TAB_STATUS') {
+          respond({ active: false, profileRequired: true });
+        }
+      };
+      chrome.runtime.onMessage.addListener(statusWhileLocked);
+      const finish = (profile) => {
+        chrome.runtime.onMessage.removeListener?.(statusWhileLocked);
+        window.removeEventListener('storage', onProfileSaved);
+        form.remove();
+        resolve(profile);
+      };
+      const onProfileSaved = (event) => {
+        if (event.key !== PROFILE_KEY) return;
+        const profile = readAdvisorProfile();
+        if (profile) finish(profile);
+      };
+      window.addEventListener('storage', onProfileSaved);
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const profile = parseAdvisorProfile({
+          name: form.elements.advisorName.value,
+          code: form.elements.advisorCode.value
+        });
+        const error = form.querySelector('[role="alert"]');
+        if (!profile) {
+          error.textContent = 'Ingresa tu nombre y un código que contenga solo letras y números.';
+          return;
+        }
+        try { localStorage.setItem(PROFILE_KEY, JSON.stringify(profile)); }
+        catch {
+          error.textContent = 'No se pudo guardar el perfil. Vuelve a intentarlo.';
+          return;
+        }
+        finish(profile);
+      });
+      document.body.appendChild(form);
+    });
+  }
+
+  const advisorProfile = readAdvisorProfile() || await requestAdvisorProfile();
 
   // ==========================================================================
   // BLOQUE 1: CONSTANTES GENERALES Y DICCIONARIO DE SUBMOTIVOS
@@ -3179,7 +3251,7 @@
     f.closureDrafts[f.motivo] = shySnapshot(f);
   }
   function lcRejectionTemplate(f) {
-    const name = (typeof tplGetName === 'function' ? tplGetName() : '') || TPL_DEFAULT_NAME;
+    const name = tplGetName();
     return ['MESA MULTISKILL HITSS – RECHAZO', 'N. TICKET: ' + f.ticketnum,
       'MOTIVO: ' + (f.rejectionReason || ''), 'ESTADO: DENEGADO', 'REALIZADO POR: ' + name].join('\n');
   }
@@ -3808,8 +3880,6 @@
   // PLANTILLAS (v2.2): captura el N° de ticket y el nombre del asesor.
   // ==========================================================================
   const TPL_SUFFIX = ' - ADP MULTISKILL HITSS';
-  const TPL_NAME_KEY = 'lc_asesor_name';
-  const TPL_DEFAULT_NAME = 'EDUARDO LIMA';
 
   const TPL_DEFS = [
     { key: 'activacion',   label: 'Activación' },
@@ -3963,11 +4033,7 @@
   }
 
   function tplGetName() {
-    try {
-      const saved = localStorage.getItem(TPL_NAME_KEY);
-      if (saved !== null) return saved.trim();
-    } catch (e) { }
-    return TPL_DEFAULT_NAME;
+    return advisorProfile.name;
   }
 
   // Las plantillas se eligen por el Submotivo del formato y, cuando corresponde,
@@ -4202,10 +4268,8 @@
   // Autorizaciones: numeración independiente por asesor y fecha de Perú.
   // Para cambiar de equipo: importar respaldo de contadores o indicar cuántos
   // códigos se confirmaron hoy. No contiene datos de tickets ni de clientes.
-  const AUTH_ADVISOR_KEY = 'lc_auth_advisor_id_v1';
   const AUTH_SEQUENCE_KEY = 'lc_auth_issued_v1'; // solo lectura para migración antigua
   const AUTH_DAILY_KEY = 'lc_auth_daily_counters_v2';
-  const AUTH_DEFAULT_ADVISOR = 'E758940';
   const AUTH_REASONS = [
     'EQUIPO CON DAÑO FISICO', 'EQUIPO NO REGISTRA',
     'EQUIPO CON INTERMITENCIA', 'EQUIPO NO ENGANCHA',
@@ -4267,8 +4331,7 @@
   }
 
   function authAdvisorId() {
-    const el = document.getElementById('lc-auth-advisor');
-    return String(el?.value || AUTH_DEFAULT_ADVISOR).trim().toUpperCase();
+    return advisorProfile.code;
   }
 
   function authTodayPeru() {
@@ -4292,7 +4355,7 @@
     ];
     // Mantenimiento solo retira el equipo: no se solicita ni imprime instalación.
     if (!isMantto) lines.push('SN/MAC A INSTALAR:', installMac);
-    lines.push('MOTIVO: ' + reason, 'REALIZADO POR: ' + (tplGetName() || TPL_DEFAULT_NAME));
+    lines.push('MOTIVO: ' + reason, 'REALIZADO POR: ' + tplGetName());
     return lines.join('\n').toLocaleUpperCase('es-PE');
   }
 
@@ -4536,18 +4599,7 @@
   function authInit() {
     const get = (id) => document.getElementById(id);
     const advisor = get('lc-auth-advisor');
-    if (advisor) {
-      try { advisor.value = localStorage.getItem(AUTH_ADVISOR_KEY) || AUTH_DEFAULT_ADVISOR; }
-      catch (e) { advisor.value = AUTH_DEFAULT_ADVISOR; }
-      advisor.addEventListener('input', () => {
-        advisor.value = advisor.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
-        try { localStorage.setItem(AUTH_ADVISOR_KEY, advisor.value); } catch (e) { }
-        authMigrateLegacy();
-        authUpdatePreview();
-        authRefreshCounters();
-      });
-      ['keydown', 'keyup', 'keypress'].forEach((ev) => advisor.addEventListener(ev, (e) => e.stopPropagation()));
-    }
+    if (advisor) advisor.value = authAdvisorId();
     authMigrateLegacy();
     const counterPanel = get('lc-auth-counter-panel');
     get('lc-auth-counter-toggle')?.addEventListener('click', () => {
@@ -4792,13 +4844,7 @@
       });
     }
     const nameInput = document.getElementById('lc-asesor');
-    if (nameInput) {
-      nameInput.value = tplGetName();
-      nameInput.addEventListener('input', () => {
-        try { localStorage.setItem(TPL_NAME_KEY, nameInput.value.trim()); } catch (e) { }
-      });
-      ['keydown', 'keyup', 'keypress'].forEach((ev) => nameInput.addEventListener(ev, (e) => e.stopPropagation()));
-    }
+    if (nameInput) nameInput.value = tplGetName();
   }
 
   // Inicia (o reinicia) la cuenta de 3 minutos de un ticket
@@ -5061,11 +5107,11 @@ container.setAttribute('data-darkreader-ignore', '');
 
         <div class="lc-asesor-row">
           <label class="lc-asesor-label" for="lc-asesor">Asesor</label>
-          <input id="lc-asesor" class="lc-asesor-input" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Tu nombre">
+          <input id="lc-asesor" class="lc-asesor-input" type="text" maxlength="60" autocomplete="off" spellcheck="false" readonly>
         </div>
         <div class="lc-auth-advisor-row">
           <label class="lc-asesor-label" for="lc-auth-advisor">Cod. asesor</label>
-          <input id="lc-auth-advisor" class="lc-asesor-input" type="text" maxlength="24" autocomplete="off" spellcheck="false" value="E758940">
+          <input id="lc-auth-advisor" class="lc-asesor-input" type="text" maxlength="24" autocomplete="off" spellcheck="false" readonly>
           <button type="button" class="lc-auth-counter-toggle" id="lc-auth-counter-toggle" title="Ajustar contador diario">Códigos</button>
         </div>
         <div class="lc-auth-counter-panel" id="lc-auth-counter-panel" style="display:none;">

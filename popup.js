@@ -32,11 +32,22 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  function showProfileRequired() {
+    updateUI(false);
+    statusText.textContent = 'PERFIL PENDIENTE';
+    hintText.textContent = 'Completa tu nombre y código de asesor en Laraigo.';
+    btnSetActive.disabled = true;
+    btnSetInactive.disabled = true;
+    statusBanner.style.cursor = 'default';
+  }
+
   function applyStateToTab(active) {
+    if (btnSetActive.disabled) return;
     updateUI(active);
     if (!currentTabId) return;
 
     chrome.tabs.sendMessage(currentTabId, { type: 'SET_TAB_STATUS', active }, (res) => {
+      if (res?.profileRequired) showProfileRequired();
       if (chrome.runtime.lastError || !res) {
         // Fallback por si la pestaña no se había recargado aún
         if (chrome.scripting) {
@@ -67,7 +78,9 @@ document.addEventListener('DOMContentLoaded', () => {
     currentTabId = activeTab.id;
 
     chrome.tabs.sendMessage(currentTabId, { type: 'GET_TAB_STATUS' }, (res) => {
-      if (!chrome.runtime.lastError && res && typeof res.active === 'boolean') {
+      if (res?.profileRequired) {
+        showProfileRequired();
+      } else if (!chrome.runtime.lastError && res && typeof res.active === 'boolean') {
         updateUI(res.active);
       } else if (chrome.scripting) {
         chrome.scripting.executeScript({

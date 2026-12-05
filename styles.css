@@ -5,7 +5,6 @@
              → .lucario-widget y .laraigo-disabled-pill → .lucario-disabled-pill.
    PARTE B — Estilos de las funciones nuevas (códigos, contador, anulación,
              Copiar/Enviar plantilla, etc.) en el mismo estilo Lucario.
-   PARTE C — Modo navideño con animaciones (solo si el interruptor 🎄 está activo).
    ========================================================================== */
 
 /* ===================== PARTE A — ESTILO LUCARIO ===================== */
@@ -1126,7 +1125,6 @@
 /* =============================================================
    LUCARIO COMPACTO — medidas basadas en SHYRLEY V8 (300 px).
    Mantiene los colores originales azul/cian y las funciones.
-   Sin interruptor, efectos ni animaciones navideñas.
    ============================================================= */
 .lucario-widget:not(.lc-cube-mode) {
   width: min(300px, calc(100vw - 16px));
@@ -1476,3 +1474,39 @@ body.lc-ocr-picking img {cursor:crosshair!important;}
   height: 30px;
   margin: 0;
 }
+
+#lc-advisor-setup {
+  position: fixed;
+  z-index: 2147483647;
+  right: 12px;
+  bottom: 12px;
+  width: min(320px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 16px;
+  display: grid;
+  gap: 8px;
+  color: #eaf6ff;
+  background: #101d33;
+  border: 1px solid #5480a8;
+  border-radius: 14px;
+  box-shadow: 0 10px 32px #0006;
+  font: 14px/1.4 system-ui, sans-serif;
+}
+#lc-advisor-setup h2, #lc-advisor-setup p { margin: 0; }
+#lc-advisor-setup h2 { font-size: 17px; }
+#lc-advisor-setup input, #lc-advisor-setup button {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #7296b6;
+  border-radius: 8px;
+  font: inherit;
+}
+#lc-advisor-setup input { color: #fff; background: #152844; }
+#lc-advisor-setup button { cursor: pointer; color: #0b1728; background: #8ee8ff; font-weight: 700; }
+#lc-advisor-setup :focus-visible { outline: 2px solid #a7f3ff; outline-offset: 2px; }
+#lc-profile-error { color: #ffb5b5; }
+#lc-profile-error:empty { display: none; }

@@ -29,12 +29,13 @@ LUCARIO EXP reúne en un solo panel el contexto de la conversación, las respues
 
 ## 🧭 Flujo de uso
 
-1. Abrir Laraigo y seleccionar un ticket.
-2. Revisar los datos detectados y los mensajes de la conversación.
-3. Utilizar las respuestas operativas o las plantillas, según corresponda.
-4. Seleccionar el resultado de cierre y completar la información necesaria.
-5. Enviar, si corresponde, la consulta adicional e iniciar la espera de tres minutos.
-6. Permitir que se cumplan las condiciones de cierre o utilizar **Cerrar ya** con confirmación.
+1. Abrir Laraigo e ingresar tu nombre y código de asesor si es la primera vez. El perfil se guarda en el navegador y habilita el panel.
+2. Seleccionar un ticket.
+3. Revisar los datos detectados y los mensajes de la conversación.
+4. Utilizar las respuestas operativas o las plantillas, según corresponda.
+5. Seleccionar el resultado de cierre y completar la información necesaria.
+6. Enviar, si corresponde, la consulta adicional e iniciar la espera de tres minutos.
+7. Permitir que se cumplan las condiciones de cierre o utilizar **Cerrar ya** con confirmación.
 
 ## 📦 Instalación
 
@@ -74,4 +75,4 @@ Para tickets con `Submotivo: Reenvío de señal`, el panel Cierre incorpora un f
 
 ### Contador diario y cambio de computadora
 
-El generador de autorización reinicia el consecutivo cada día según la hora de Perú. Para continuar en otra computadora sin perder la secuencia, utiliza **Códigos → Exportar/Importar respaldo**, o ajusta **Códigos usados hoy** al total ya emitido. Consulta la [guía del contador diario](docs/CONTADOR_Y_NAVIDAD.md) para la guía y las limitaciones.
+El generador de autorización reinicia el consecutivo cada día según la hora de Perú. Para continuar en otra computadora sin perder la secuencia, utiliza **Códigos → Códigos usados hoy** y ajusta el contador al total ya emitido. Consulta la [guía del contador diario](docs/CONTADOR_Y_NAVIDAD.md) para la guía y las limitaciones.

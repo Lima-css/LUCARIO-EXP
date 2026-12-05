@@ -441,7 +441,7 @@
   $('#sim-tech-photo').onclick = function () { technician('image', FILES + IMG[0]); };
   $('#sim-tech-video').onclick = function () { technician('video', 'simulado://video-evidencia.mp4'); };
   $('#sim-tech-evidence').onclick = function () { technician('text', 'Adjunto información: ya realicé la validación desde TOA y comprobé los datos del equipo.'); };
-  $('#sim-template').onclick = function () { if (need()) say('TICKET: ' + current.ticketnum + '\nMESA MULTISKILL HITSS - REENVÍO\nCONFORMIDAD: EXITOSO\nREALIZADO POR: EDUARDO LIMA', 'Plantilla enviada en'); };
+  $('#sim-template').onclick = function () { if (need()) say('TICKET: ' + current.ticketnum + '\nMESA MULTISKILL HITSS - REENVÍO\nCONFORMIDAD: EXITOSO\nREALIZADO POR: ASESOR DE PRUEBA', 'Plantilla enviada en'); };
   $('#sim-template-image').onclick = function () {
     if (!need()) return;
     var templateText = 'TICKET: ' + current.ticketnum + '\nMESA MULTISKILL HITSS - REENVÍO\nCONFORMIDAD: EXITOSO\nREALIZADO POR: ASESOR DE PRUEBA';
