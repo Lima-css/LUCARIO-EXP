@@ -5833,7 +5833,10 @@ container.setAttribute('data-darkreader-ignore', '');
     if(chrome.runtime.id!=='lucario-sim-local')chrome.runtime.sendMessage({action:'lcWarmOcrEngine'}).catch(()=>{});
     job.ticketWatch = setInterval(() => { if (!lcOcrCurrent(job)) lcStopOcr(job); }, 350);
     const layer=document.createElement('div');layer.className='lc-ocr-crop-overlay';layer.setAttribute('role','application');
-    const hint=document.createElement('div');hint.className='lc-ocr-crop-hint';hint.textContent='Arrastra para recortar la etiqueta · Esc para cancelar';
+    const hint=document.createElement('div');hint.className='lc-ocr-crop-hint';
+    hint.textContent=kind==='MAC'?'Recorta la etiqueta C MAC y su código de barras · Esc para cancelar'
+      :kind==='Serie'?'Recorta la serie y su etiqueta · Esc para cancelar'
+        :'Recorta la serie o la etiqueta C MAC · Esc para cancelar';
     const box=document.createElement('div');box.className='lc-ocr-crop-box';layer.append(hint,box);document.documentElement.append(layer);job.cropLayer=layer;
     let start=null;
     const drawCrop=(x,y)=>{
@@ -5873,12 +5876,15 @@ container.setAttribute('data-darkreader-ignore', '');
           if (job.ontOnly) job.input.form?.requestSubmit();
         }
         else showToast(job.ontOnly
-          ? 'No encontré una serie ONT válida (normalmente 16 caracteres). Selecciona la etiqueta completa y procura que el texto quede derecho.'
-          : 'No pude leer una MAC/serie clara en esa etiqueta. Intenta con la foto del equipo girada para que el texto quede derecho y con la etiqueta completa.', 'warning');
+          ? 'No encontré una serie ONT válida (normalmente 16 caracteres). Recorta la etiqueta completa y procura que el texto quede derecho.'
+          : job.kind==='MAC'
+            ? 'No pude leer la C MAC. Recorta la etiqueta C MAC junto con su código de barras y procura que quede derecha.'
+            : 'No pude leer una serie clara. Recorta la etiqueta completa y procura que el texto quede derecho.', 'warning');
       } catch { showToast('No se pudo leer ese recorte. Intenta seleccionarlo otra vez.', 'warning'); }
       finally { lcStopOcr(job); }
     }
-    showToast('Arrastra un recuadro sobre la serie o C MAC. También puedes ampliar primero la foto.','info');
+    showToast(kind==='MAC'?'Recorta C MAC junto con su código de barras. Puedes ampliar primero la foto.'
+      :'Recorta la serie y su etiqueta. Puedes ampliar primero la foto.','info');
   }
 
   function lcPlanGroup(label) {

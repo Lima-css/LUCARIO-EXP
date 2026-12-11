@@ -7,7 +7,7 @@ const SERIAL_FORMATS=[
  /^(?:FHTT|MSTC|CMDC)[0-9A-Z]{6,14}$/,
  /^GZ\d{14}$/,
  /^ZTEATV\d{11}$/,
- /^ZTEY[A-Z0-9]{4}\d{7,8}$/
+ /^ZTEY(?=[A-Z0-9]{8,14}$)(?=[A-Z0-9]*\d)[A-Z0-9]+$/
 ];
 const knownSerial=s=>SERIAL_FORMATS.some(re=>re.test(s));
 function macCode(input){
@@ -139,8 +139,10 @@ function addOcrText(pool,raw,pass,emtaHint=false) {
   // Los formatos conocidos tienen longitud exacta; no insertar un prefijo incompleto.
   const allowGeneric=value&&/\d/.test(value)&&!macCode(value)&&!/^(?:HWTC|ZTEG|ALCL|ZTEATV|ZTEY|GZ|48575443|5A544547|53)/.test(value);
   if(label&&allowGeneric&&!(labels.skip.test(lines[i-1]||'')&&!labels.specific.test(line))){addRead(pool.serial,value,3,pass);if(device.model)pool.models.set(value,device);}
+  const ztey=text.match(/^(ZTEY(?:[ \t]?[A-Z0-9]){8,14})(?![A-Z0-9])/)?.[1]?.replace(/[ \t]/g,'');
   const known=knownSerial(value)?value
-    :text.match(/^(ZTEY[A-Z0-9]{3,7}\d{5,8})(?![A-Z0-9])/)?.[1]
+    :knownSerial(ztey)?ztey
+      :text.match(/^(ZTEY[A-Z0-9]{3,7}\d{5,8})(?![A-Z0-9])/)?.[1]
       ||text.match(/^(ZTEY[A-Z0-9][ \t]*[A-Z0-9][ \t]*[A-Z0-9][ \t]*[A-Z0-9][ \t]*\d{7,8})(?![A-Z0-9])/)?.[1]?.replace(/[ \t]/g,'')
       ||text.match(/^(GZ\d{3,7}[ \t]+\d{7,11})(?!\d)/)?.[1]?.replace(/[ \t]/g,'')||'';
   if(known && (/^ZTEY[A-Z0-9]{3,7}\d{5,8}$/.test(known)||knownSerial(known))){addRead(pool.serial,known,3,pass);if(device.model)pool.models.set(known,device);}
@@ -148,7 +150,7 @@ function addOcrText(pool,raw,pass,emtaHint=false) {
 }
 function chooseLabel(pool,expected,strong=false,emtaHint=false) {
  const verified=new Set([...pool.bars].filter(knownSerial));
- if(verified.size>1)return null;
+ if(expected!=='MAC'&&verified.size>1)return null;
  const pick=(map,min=1)=>one(new Set([...map].filter(([value,x])=>x.weight>=min&&(!strong||x.weight>=3||x.passes.size>1||pool.bars.has(value))).map(([v])=>v)));
  const serial=one(verified)||pick(pool.serial);
  const barcodeMacs=[...pool.bars].filter(v=>/^[A-F0-9]{12}$/.test(v));
@@ -256,7 +258,7 @@ async function readLabelBars(input,pool,rememberRegions=false,fast=false){
    const v=r.text.trim().toUpperCase();
    if(/^[A-Z0-9-]{7,23}$/.test(v)){
     pool.bars.add(v);
-    if(rememberRegions&&/^[A-F0-9]{12}$/.test(v)&&r.orientation===0&&r.position){
+    if(rememberRegions&&/^[A-F0-9]{12}$/.test(v)&&r.orientation===0&&r.position&&!pool.regions.some(region=>region.value===v)){
      pool.regions.push({value:v,pos:r.position});
     }
    }
@@ -368,8 +370,9 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
   const pool=scanCandidates(await loadHfcOui());
   const emtaHint=String(equipmentType).toUpperCase()==='EMTA';
   // Formatos conocidos y comprobados por el lector. Un código sin etiqueta nunca decide entre MAC.
-  const quickBars=kind==='Serie'||kind==='equipo'&&!emtaHint;
+  const quickBars=kind==='Serie'||kind==='equipo'&&!emtaHint||kind==='MAC';
   await readLabelBars(blob,pool,true,quickBars);
+  if(kind==='MAC'&&!pool.regions.length)await readLabelBars(blob,pool,true,false);
   const barcodeSerial=chooseLabel(pool,kind,true,emtaHint);
   if((kind==='Serie'||kind==='equipo')&&barcodeSerial?.kind==='Serie'&&knownSerial(barcodeSerial.value))return barcodeSerial;
   let worker;
