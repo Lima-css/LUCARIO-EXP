@@ -29,7 +29,12 @@ function addOcrText(pool,raw,pass) {
  const lines=String(raw||'').normalize('NFKC').toUpperCase().split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
  for(const [i,line] of lines.entries()){
   const m=line.match(labels.cable);
-  if(m)addRead(pool.cable,macCode(line.slice(m.index+m[0].length)),3,pass);
+  if(m){
+   let cm=macCode(line.slice(m.index+m[0].length));
+   // OCR a menudo separa "CM MAC (Node ID)" y el valor en renglones distintos.
+   if(!cm){const next=lines[i+1]||'';if(!/\b(?:MTA|WAN)\s*MAC\b/.test(next))cm=macCode(next);}
+   addRead(pool.cable,cm,3,pass);
+  }
   const plain=line.match(/^MAC(?:\s+ADDRESS)?\s*[:#= -]+(.*)$/);
   if(plain)addRead(pool.mac,macCode(plain[1]),1,pass);
   const ua=line.match(/^U\s*\.?\s*A\.?\s*[:#= -]+(\d{7,18})(?!\w)/);
@@ -54,7 +59,8 @@ function chooseLabel(pool,expected,strong=false) {
  const pick=(map,min=1)=>one(new Set([...map].filter(([value,x])=>x.weight>=min&&(!strong||x.passes.size>1||pool.bars.has(value))).map(([v])=>v)));
  const serial=one(verified)||pick(pool.serial);
  const barcodeMacs=[...pool.bars].filter(v=>/^[A-F0-9]{12}$/.test(v));
- const cable=pick(pool.cable);
+ // Una MAC acompañada por su etiqueta CM es inequívoca; no requiere dos lecturas OCR.
+ const cable=one(new Set([...pool.cable].filter(([value,x])=>x.weight>=3).map(([value])=>value)));
  const mac=pool.cable.size?cable:barcodeMacs.length>1?'':pick(pool.mac);
  const ua=pick(pool.ua);
  const result=(kind,value)=>value?{ok:true,kind,value,...(kind==='Serie'&&/^M[A-Z0-9-]+$/.test(value)&&ua?{ua}:{})}:null;
