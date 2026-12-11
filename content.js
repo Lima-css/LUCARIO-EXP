@@ -3167,6 +3167,7 @@
       classification: 'efectivo', motivo: 'completado', defaultClosure: true, obs: '', obsEdited: false, obsDirty: false, obsAuto: false, rejectionReason: '', closureDrafts: { completado: null, irrelevante: null },
       qStart: null, state: 'idle', cancelled: false, msg: '',
       updated: Date.now(), lastScan: 0, busy: false, notifiedDue: false, classifiedAs: null,
+      lcFieldDrafts: {},
       qSource: null, stickyReply: false, pextType: null, authCode: null, authVoided: false, authSequenceNumber: null, authReclaimed: false
     };
   }
@@ -3181,6 +3182,7 @@
         if (!f || now - (f.updated || 0) > 7 * 24 * 3600 * 1000) continue;
         if (f.state === 'closed') continue;
         const form = Object.assign(shyNewForm(tNum), f, { busy: false, obsDirty: true });
+        if (!form.lcFieldDrafts || typeof form.lcFieldDrafts !== 'object') form.lcFieldDrafts = {};
         if (!form.closureDrafts || typeof form.closureDrafts !== 'object') form.closureDrafts = { completado: null, irrelevante: null };
         // Migración: la plantilla de versiones anteriores corresponde al estado guardado.
         if (f.obs && !form.closureDrafts[f.motivo === 'irrelevante' ? 'irrelevante' : 'completado']) {
@@ -3204,6 +3206,7 @@
           obs: f.obs, obsEdited: f.obsEdited, obsAuto: f.obsAuto, rejectionReason: f.rejectionReason, closureDrafts: f.closureDrafts, obsCapturedKey: f.obsCapturedKey, obsEditedAt: f.obsEditedAt, qStart: f.qStart, state: f.state,
           cancelled: f.cancelled, updated: f.updated, notifiedDue: f.notifiedDue,
           qSource: f.qSource, stickyReply: f.stickyReply, pextType: f.pextType, defaultClosure: f.defaultClosure,
+          lcFieldDrafts: f.lcFieldDrafts,
           authCode: f.authCode, authVoided: f.authVoided,
           authSequenceNumber: f.authSequenceNumber, authReclaimed: f.authReclaimed
         };
@@ -5821,7 +5824,7 @@ container.setAttribute('data-darkreader-ignore', '');
     const text=lcPlanText(lines,entries,values,omitted);
     const obs=document.getElementById('shy-obs');
     if(!obs||(obs.value===text&&f.obs===text))return;
-    obs.value=text;f.obs=text;f.obsEdited=false;f.obsAuto=true;f.obsDirty=true;f.obsEditedAt=0;shyApplyTemplateClosure(f,text);
+    obs.value=text;f.obs=text;f.obsEdited=true;f.obsAuto=false;f.obsDirty=true;f.obsEditedAt=Date.now();shyApplyTemplateClosure(f,text);
     shySaveDraft(f);f.updated=Date.now();shySave();shyAutoSize(obs);
   }
   function lcValidateTemplateFields() {
@@ -5989,6 +5992,7 @@ container.setAttribute('data-darkreader-ignore', '');
     const persist=()=>{
       if(lcCurrentTicket()!==String(f.ticketnum)||lcModes.rendered!==signature)return;
       f.lcFieldDrafts||={}; f.lcFieldDrafts[key]=Object.fromEntries(lcModes.entries.map(e=>[e.index,e.state()]));
+      f.updated=Date.now();shySave();
     };
     const persistAndUpdate=()=>{
       persist();
