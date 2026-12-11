@@ -5746,6 +5746,7 @@ container.setAttribute('data-darkreader-ignore', '');
       try {
         const photo = await lcOcrPhotoBlob(img, signal);
         if (!photo || !lcOcrCurrent(job)) return;
+        showToast('Escaneando etiqueta del equipo en Lucario…', 'info');
         const base64 = await lcOcrEncode(photo);
         if (!base64 || !lcOcrCurrent(job)) return;
         const result = await chrome.runtime.sendMessage({

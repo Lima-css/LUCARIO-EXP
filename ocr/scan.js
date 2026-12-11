@@ -188,7 +188,6 @@ async function scanMessage({kind,mime,base64}){
   if(!data.length||data.length>12*1024*1024)return {ok:false};
   const blob=new Blob([Uint8Array.from(data,c=>c.charCodeAt(0))],{type:mime});
   image=await createImageBitmap(blob);
-  const deadline=performance.now()+26000;
   const pool=scanCandidates();
   // Formatos conocidos y comprobados por el lector. Un código sin etiqueta nunca decide entre MAC.
   await readLabelBars(blob,pool,true);
@@ -208,16 +207,9 @@ async function scanMessage({kind,mime,base64}){
    const cable=chooseLabel(pool,kind,true);
    if(cable?.kind==='MAC')return cable;
   }
-  const crop=(x,y,w,h)=>regionCanvas(image,Math.round(image.width*x),Math.round(image.height*y),Math.round(image.width*w),Math.round(image.height*h),1900);
-  const views=[
-   [()=>labelCanvas(image,0,false),'11'],
-   [()=>crop(.15,.25,.7,.5),'6'], [()=>crop(.10,.38,.80,.27),'6'], [()=>crop(.12,.36,.51,.37),'6'],
-   [()=>labelCanvas(image,0,true),'6'], [()=>labelCanvas(image,0,true),'11'],
-   [()=>labelCanvas(image,90,true),'11'], [()=>labelCanvas(image,-90,true),'11'],
-   [()=>labelCanvas(image,90,true),'6'], [()=>labelCanvas(image,-90,true),'6'],[()=>labelCanvas(image,180,true),'11']
-  ];
+  // Pasada enfocada a etiquetas de equipo: cuatro orientaciones, sin 11 pasadas redundantes.
+  const views=[0,90,-90,180].map(angle=>[()=>labelCanvas(image,angle,true,true),'11']);
   for(const [i,[render,psm]] of views.entries()){
-   if(i&&performance.now()>deadline)break;
    const canvas=render();
    if(!canvas)continue;
    await worker.setParameters({tessedit_pageseg_mode:psm});
