@@ -179,7 +179,7 @@ function chooseLabel(pool,expected,strong=false,emtaHint=false) {
 const runtime=globalThis.chrome?.runtime;
 const here=file=>new URL(file,location.href).href;
 const OCR_SPACE_KEYS=['\x4b\x38\x32\x36\x39\x39\x37\x32\x31\x31\x38\x38\x39\x35\x37','\x4b\x38\x31\x31\x33\x33\x38\x37\x30\x36\x38\x38\x39\x35\x37'];
-let workerPromise=null,processing=false,idleTimer,barReady=false,hfcOuiPromise=null;
+let workerPromise=null,processing=false,idleTimer,barReady=false,hfcOuiPromise=null,nativeBarcodeDetectorPromise=null;
 function keepWorkerWarm(){
  clearTimeout(idleTimer);
  idleTimer=setTimeout(()=>{
@@ -264,6 +264,29 @@ async function readLabelBars(input,pool,rememberRegions=false,fast=false){
    }
   }
  } catch { /* Sin lector de barras se sigue usando el OCR local. */ }
+}
+async function readNativeLabelBars(image,pool,rememberRegions=false){
+ if(typeof globalThis.BarcodeDetector!=='function')return false;
+ try{
+  if(!nativeBarcodeDetectorPromise)nativeBarcodeDetectorPromise=BarcodeDetector.getSupportedFormats().then(formats=>{
+   const supported=['code_128','code_39','code_93','itf'].filter(format=>formats.includes(format));
+   return supported.length?new BarcodeDetector({formats:supported}):null;
+  }).catch(()=>null);
+  const detector=await nativeBarcodeDetectorPromise;if(!detector)return false;
+  const results=await detector.detect(image);
+  for(const result of results){
+   const value=String(result.rawValue||'').trim().toUpperCase();
+   if(!/^[A-Z0-9-]{7,23}$/.test(value))continue;
+   pool.bars.add(value);
+   const box=result.boundingBox;
+   if(rememberRegions&&/^[A-F0-9]{12}$/.test(value)&&box&&box.width>=box.height&&
+      !pool.regions.some(region=>region.value===value)){
+    const left=Number.isFinite(box.left)?box.left:box.x,top=Number.isFinite(box.top)?box.top:box.y;
+    pool.regions.push({value,pos:{topLeft:{x:left,y:top},topRight:{x:left+box.width,y:top}}});
+   }
+  }
+  return results.length>0;
+ }catch{return false;}
 }
 function regionCanvas(image,x,y,w,h,target){
  const canvas=document.createElement('canvas');
@@ -367,11 +390,20 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
   if(!data.length||data.length>12*1024*1024)return {ok:false};
   const blob=new Blob([Uint8Array.from(data,c=>c.charCodeAt(0))],{type:mime});
   image=await createImageBitmap(blob);
-  const pool=scanCandidates(await loadHfcOui());
+  const pool=scanCandidates({});
   const emtaHint=String(equipmentType).toUpperCase()==='EMTA';
+  const ouiPromise=kind==='MAC'||kind==='equipo'?loadHfcOui():Promise.resolve({});
   // Formatos conocidos y comprobados por el lector. Un código sin etiqueta nunca decide entre MAC.
+  await readNativeLabelBars(image,pool,true);
+  // En ONT/serie, los códigos de barras contienen la serie completa: devolverla
+  // aquí evita esperar el catálogo EMTA y cargar Tesseract para cada etiqueta.
+  if(kind==='Serie'||kind==='equipo'&&!emtaHint){
+   const nativeSerial=chooseLabel(pool,kind,true,false);
+   if(nativeSerial?.kind==='Serie'&&knownSerial(nativeSerial.value))return nativeSerial;
+  }
+  pool.ouiHfc=await ouiPromise;
   const quickBars=kind==='Serie'||kind==='equipo'&&!emtaHint||kind==='MAC';
-  await readLabelBars(blob,pool,true,quickBars);
+  if(kind!=='MAC'||!pool.regions.length)await readLabelBars(blob,pool,true,quickBars);
   if(kind==='MAC'&&!pool.regions.length)await readLabelBars(blob,pool,true,false);
   const barcodeSerial=chooseLabel(pool,kind,true,emtaHint);
   if((kind==='Serie'||kind==='equipo')&&barcodeSerial?.kind==='Serie'&&knownSerial(barcodeSerial.value))return barcodeSerial;

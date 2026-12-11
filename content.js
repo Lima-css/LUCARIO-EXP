@@ -5743,7 +5743,7 @@ container.setAttribute('data-darkreader-ignore', '');
         const sw=Math.min(image.naturalWidth-sx,Math.ceil((right-left)*scaleX)),sh=Math.min(image.naturalHeight-sy,Math.ceil((bottom-top)*scaleY));
         const canvas=document.createElement('canvas');canvas.width=sw;canvas.height=sh;
         canvas.getContext('2d').drawImage(image,sx,sy,sw,sh,0,0,sw,sh);
-        return await new Promise(resolve=>canvas.toBlob(blob=>resolve(blob?.size<=LC_OCR_MAX?blob:null),'image/jpeg',0.98));
+        return await new Promise(resolve=>canvas.toBlob(blob=>resolve(blob?.size<=LC_OCR_MAX?blob:null),'image/jpeg',0.92));
       }
       const viewport = { width: innerWidth, height: innerHeight };
       const result = await chrome.runtime.sendMessage({action:'lcCaptureVisibleOcr',rect,viewport});
@@ -5760,17 +5760,19 @@ container.setAttribute('data-darkreader-ignore', '');
         const canvas = document.createElement('canvas');
         canvas.width = sw; canvas.height = sh;
         canvas.getContext('2d').drawImage(screenshot, sx, sy, sw, sh, 0, 0, sw, sh);
-        return await new Promise(resolve => canvas.toBlob(blob => resolve(blob?.size <= LC_OCR_MAX ? blob : null), 'image/jpeg', 0.98));
+        return await new Promise(resolve => canvas.toBlob(blob => resolve(blob?.size <= LC_OCR_MAX ? blob : null), 'image/jpeg', 0.92));
       } finally { screenshot.close?.(); }
     } catch { return null; }
   }
 
   async function lcOcrEncode(blob) {
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    if (!bytes.length || bytes.length > LC_OCR_MAX) return '';
-    const parts = [];
-    for (let i = 0; i < bytes.length; i += 8192) parts.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
-    return btoa(parts.join(''));
+    if (!blob?.size || blob.size > LC_OCR_MAX) return '';
+    return await new Promise(resolve=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve(typeof reader.result==='string'?reader.result.slice(reader.result.indexOf(',')+1):'');
+      reader.onerror=()=>resolve('');
+      reader.readAsDataURL(blob);
+    });
   }
 
   function lcApplySilentOcr(job, result) {

@@ -36,7 +36,7 @@ async function lcRunAction(req,sender){
      ![r.x,r.y,r.width,r.height,viewport.width,viewport.height].every(Number.isFinite)||
      r.x<0||r.y<0||r.width<45||r.height<45||r.x+r.width>viewport.width||r.y+r.height>viewport.height||
      viewport.width>10000||viewport.height>10000)return {ok:false};
-  return await new Promise(resolve=>chrome.tabs.captureVisibleTab(sender.tab.windowId,{format:'png'},dataUrl=>{
+  return await new Promise(resolve=>chrome.tabs.captureVisibleTab(sender.tab.windowId,{format:'jpeg',quality:90},dataUrl=>{
    if(chrome.runtime.lastError||typeof dataUrl!=='string'||dataUrl.length>20000000)resolve({ok:false});
    else resolve({ok:true,dataUrl,viewport});
   }));
