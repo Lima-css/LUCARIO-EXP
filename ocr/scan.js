@@ -22,7 +22,7 @@ const serialBase='(?:[A-Z0-9][A-Z0-9-]{6,22})';
 const labels={
  specific:/^\s*(?:(?:[DSG]\s*)?[-./]\s*S\s*[/.-]?\s*N|(?:GPON|STB|ONT)\s*(?:S\s*[/.-]?\s*N|SERIAL(?:\s+(?:NUMBER|NO\.?))?)|N[UÚ]MERO\s+DE\s+SER[IL]E|SERIE(?:\s+ONT)?)\b/,
  normal:/^\s*(?:S\s*[/.-]?\s*N|SERIAL(?:\s+(?:NUMBER|NO\.?))?)\b/,
- cable:/\b(?:C\s*M\s*MAC|C[ ._/-]+MAC|CABLE\s+MODEM\s+MAC|DOCSIS\s+MAC|HFC\s+MAC)(?:\s+(?:ADDRESS|ADDR))?(?:\s*\(\s*NODE\s*ID\s*\))?\s*[:#= -]*/,
+ cable:/\b(?:C\s*M?\s*MAC|C[ ._/-]+MAC|CABLE\s+MODEM\s+MAC|DOCSIS\s+MAC|HFC\s+MAC)(?:\s+(?:ADDRESS|ADDR))?(?:\s*\(\s*NODE\s*ID\s*\))?\s*[:#= -]*/,
  skip:/\b(?:PACKING|PROD(?:UCT)?\s*[I1]D|EAN|FCC|PASSWORD|WIFI\s+KEY|WLAN\s+KEY|SSID)\b/
 };
 function addOcrText(pool,raw,pass) {
@@ -236,13 +236,6 @@ async function scanMessage({kind,mime,base64}){
 if(runtime?.id){
  runtime.onMessage.addListener((message,sender,respond)=>{
   if(sender.id!==runtime.id||sender.tab)return false;
-  if(message?.action==='lucarioCloudOcrParse'){
-   if(!['Serie','MAC','UA','equipo'].includes(message.kind)||typeof message.text!=='string'||message.text.length>40000){respond({ok:false});return false;}
-   const pool=scanCandidates();
-   addOcrText(pool,message.text,0);
-   respond(chooseLabel(pool,message.kind,false)||{ok:false});
-   return false;
-  }
   if(message?.action!=='lucarioLocalOcrEngine')return false;
   scanMessage(message).then(respond);return true;
  });

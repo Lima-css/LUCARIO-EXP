@@ -5534,7 +5534,6 @@ container.setAttribute('data-darkreader-ignore', '');
   let lcOcrJob = null;
   const lcOcrTypes = ['Serie', 'MAC', 'UA', 'equipo'];
   const LC_OCR_MAX = 12 * 1024 * 1024;
-  let lcOcrCloudApiKey = '';
   function lcCurrentTicket() { return String(reduxSelectedTicketNum || getCurrentTicketNumber() || ''); }
   function lcRefineTemplate(key, servicio, sub, context) {
     const unavailable=/^(?:fuera de toa|no disponible|sin datos|desconocido|n\/a|[-—]+)$/.test(servicio);
@@ -5653,46 +5652,6 @@ container.setAttribute('data-darkreader-ignore', '');
     return btoa(parts.join(''));
   }
 
-  async function lcOcrCloudImage(blob) {
-    let image;
-    try {
-      image=await createImageBitmap(blob);
-      let scale=Math.min(1,1800/Math.max(image.width,image.height));
-      for(let attempt=0;attempt<4;attempt++){
-        const canvas=document.createElement('canvas');
-        canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));
-        canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
-        const quality=[.82,.76,.70,.64][attempt];
-        const result=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
-        if(!result)return null;
-        if(result.size<=950*1024||attempt===3)return result;
-        scale*=.78;
-      }
-    } catch { return null; }
-    finally { image?.close?.(); }
-    return null;
-  }
-
-  async function lcOcrCloudFallback(job, photo) {
-    const confirmed=window.confirm('El OCR local no reconoció el dato. ¿Enviar esta foto a OCR.space para intentar leerla en la nube? La imagen puede contener MAC, serie o datos visibles en la etiqueta. Solo se enviará si aceptas.');
-    if(!confirmed)return {ok:false,status:'declined'};
-    if(!lcOcrCloudApiKey){
-      const entered=window.prompt('Pega tu API key de OCR.space. Se usará solo en esta pestaña y no se guardará.');
-      if(!entered?.trim())return {ok:false,status:'no_key'};
-      lcOcrCloudApiKey=entered.trim();
-    }
-    const cloudPhoto=await lcOcrCloudImage(photo);
-    if(!cloudPhoto)return {ok:false,status:'cloud_image'};
-    const base64=await lcOcrEncode(cloudPhoto);
-    if(!base64)return {ok:false,status:'cloud_image'};
-    const result=await chrome.runtime.sendMessage({
-      action:'lcCloudOcrChatPhoto',confirmed:true,apiKey:lcOcrCloudApiKey,
-      mime:cloudPhoto.type,base64,kind:job.kind
-    }).catch(()=>null);
-    if(result?.status==='cloud_key')lcOcrCloudApiKey='';
-    return result||{ok:false,status:'cloud_network'};
-  }
-
   function lcApplySilentOcr(job, result) {
     if (!lcOcrCurrent(job) || !result?.ok) return false;
     const { kind, value } = result;
@@ -5756,12 +5715,8 @@ container.setAttribute('data-darkreader-ignore', '');
         const result = await chrome.runtime.sendMessage({
           action: 'lcScanChatPhoto', mime: photo.type, base64, kind: job.kind
         });
-        let applied=lcApplySilentOcr(job,result);
-        if(applied){showToast('Escaneo local aplicado. Revisa el tipo y modelo del equipo.','info');return;}
-        const cloud=await lcOcrCloudFallback(job,photo);
-        applied=lcApplySilentOcr(job,cloud);
-        if(applied)showToast('Escaneo en nube aplicado. Revisa el tipo y modelo del equipo.','info');
-        else showToast(({declined:'No se envió la imagen a la nube.',no_key:'No se configuró la API key de OCR.space.',cloud_key:'La API key de OCR.space no fue aceptada.',cloud_limit:'OCR.space alcanzó su límite de solicitudes.',cloud_no_text:'OCR.space no encontró texto legible.',cloud_no_match:'La nube leyó texto, pero no pudo confirmar una serie o MAC válida.',cloud_image:'No se pudo preparar la imagen para OCR en la nube.',cloud_network:'No se pudo conectar con OCR.space.'})[cloud?.status]||'El OCR local y el intento en nube no identificaron una MAC o serie válida. Prueba con una foto más clara.','warning');
+        if (lcApplySilentOcr(job,result)) showToast('Escaneo local aplicado. Revisa el tipo y modelo del equipo.', 'info');
+        else showToast('No pude leer una MAC/serie clara en esa etiqueta. Intenta con la foto del equipo girada para que el texto quede derecho y con la etiqueta completa.', 'warning');
       } catch { showToast('No se pudo leer esa imagen. Intenta seleccionar la foto otra vez.', 'warning'); }
       finally { lcStopOcr(job); }
     }, { capture: true, signal });
