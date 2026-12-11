@@ -3,8 +3,8 @@
 
   <h1>LUCARIO EXP</h1>
   <p><strong>Asistente de atención de tickets para Laraigo</strong></p>
-  <p>📦 Versión <strong>2.5.9</strong> · 🌐 Chrome y Edge · 🧩 Manifest V3</p>
-  <p><a href="#instalación">Instalación</a> · <a href="#flujo-de-uso">Flujo de uso</a> · <a href="#laboratorio-de-pruebas">Simulador</a></p>
+  <p>📦 Versión <strong>2.6.7 · pruebas</strong> · 🌐 Chrome y Edge · 🧩 Manifest V3</p>
+  <p><a href="#instalación">Instalación</a> · <a href="#flujo-de-uso">Flujo de uso</a> · <a href="./LEEME-2.6.7.txt">Pruebas de esta versión</a></p>
 </div>
 
 ---
@@ -25,7 +25,6 @@ LUCARIO EXP reúne en un solo panel el contexto de la conversación, las respues
 | Cierre manual | Solicita confirmación antes de ejecutar **Cerrar ya**. |
 | Cancelación | Permite cancelar el cierre automático del ticket correspondiente. |
 | Notificaciones | Utiliza notificaciones del navegador en los flujos previstos por la extensión. |
-| Simulador | Proporciona un entorno local para revisar interacciones sin utilizar tickets reales. |
 
 ## 🧭 Flujo de uso
 
@@ -53,11 +52,7 @@ LUCARIO EXP reúne en un solo panel el contexto de la conversación, las respues
 - `background.js`: tareas del navegador y comunicaciones en segundo plano.
 - `popup.html`, `popup.js`, `popup.css`: activación y administración desde la barra del navegador.
 - `styles.css`: reglas de presentación de los controles.
-- `simulador.html`, `simulador.js`: pruebas locales de funcionamiento.
-- `docs/ARQUITECTURA.md`: componentes y secuencia operacional.
-- `docs/PRUEBAS.md`: lista de pruebas funcionales.
-- `docs/SELECCION_PLANTILLAS.md`: reglas de clasificación por Submotivo y Servicio.
-- `docs/CAMBIOS.md`: registro de cambios de mantenimiento.
+- `ocr/scan.html`: escáner local, sin enviar fotografías a servicios externos.
 
 ## 🛡️ Consideraciones operativas
 
@@ -65,14 +60,4 @@ La extensión puede emitir mensajes y cerrar tickets. Utilizar únicamente con a
 
 **Estado de validación:** el propietario informa que ya probó las funciones de operación. En la preparación de este paquete se comprobó la sintaxis de los scripts, sin repetir pruebas reales contra Laraigo.
 
-## 🧪 Laboratorio de pruebas
 
-Abre `simulador.html` y utiliza el panel **PRUEBAS LUCARIO**. Consulta la [guía del simulador](docs/SIMULADOR.md) para el catálogo de pruebas y las limitaciones.
-
-## 🔑 Código de autorización
-
-Para tickets con `Submotivo: Reenvío de señal`, el panel Cierre incorpora un formulario de código y SN/MAC que prepara la plantilla en el editor existente. Consulta [`docs/CODIGOS_AUTORIZACION.md`](docs/CODIGOS_AUTORIZACION.md) para reglas y pruebas.
-
-### Contador diario y cambio de computadora
-
-El generador de autorización reinicia el consecutivo cada día según la hora de Perú. Para continuar en otra computadora sin perder la secuencia, utiliza **Códigos → Códigos usados hoy** y ajusta el contador al total ya emitido. Consulta la [guía del contador diario](docs/CONTADOR_Y_NAVIDAD.md) para la guía y las limitaciones.

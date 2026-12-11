@@ -21,6 +21,8 @@
 (async function () {
   'use strict';
 
+  if (window.__lucarioProfileBoot === '2.6.16') return;
+  window.__lucarioProfileBoot = '2.6.16';
   const PROFILE_KEY = 'lucario_advisor_profile_v1';
 
   function parseAdvisorProfile(value) {
@@ -42,12 +44,12 @@
       form.setAttribute('aria-labelledby', 'lc-advisor-setup-title');
       form.innerHTML = `
         <h2 id="lc-advisor-setup-title">Configura tu perfil de asesor</h2>
-        <p>Ingresa tu nombre y código para activar LUCARIO EXP.</p>
+        <p>Ingresa tu nombre y cuenta E para activar LUCARIO EXP.</p>
         <label for="lc-profile-name">Nombre completo</label>
         <input id="lc-profile-name" name="advisorName" required maxlength="60" autocomplete="name">
-        <label for="lc-profile-code">Código de asesor</label>
-        <input id="lc-profile-code" name="advisorCode" required maxlength="24" pattern="[A-Za-z0-9]+"
-               title="Usa solo letras y números" autocapitalize="characters" autocomplete="off" spellcheck="false">
+        <label for="lc-profile-code">Cuenta E</label>
+        <input id="lc-profile-code" name="advisorCode" required maxlength="24" pattern="[Ee][A-Za-z0-9]{1,23}"
+               title="Empieza con E y usa solo letras y números" autocapitalize="characters" autocomplete="off" spellcheck="false">
         <button type="submit">Guardar y continuar</button>
         <p role="alert" id="lc-profile-error"></p>
       `;
@@ -71,13 +73,14 @@
       window.addEventListener('storage', onProfileSaved);
       form.addEventListener('submit', (event) => {
         event.preventDefault();
+        event.stopPropagation();
         const profile = parseAdvisorProfile({
           name: form.elements.advisorName.value,
           code: form.elements.advisorCode.value
         });
         const error = form.querySelector('[role="alert"]');
-        if (!profile) {
-          error.textContent = 'Ingresa tu nombre y un código que contenga solo letras y números.';
+        if (!profile || !/^E[A-Z0-9]{1,23}$/.test(profile.code)) {
+          error.textContent = 'Ingresa tu nombre y una cuenta E válida.';
           return;
         }
         try { localStorage.setItem(PROFILE_KEY, JSON.stringify(profile)); }
@@ -91,7 +94,7 @@
     });
   }
 
-  const advisorProfile = readAdvisorProfile() || await requestAdvisorProfile();
+  let advisorProfile = readAdvisorProfile() || await requestAdvisorProfile();
 
   // ==========================================================================
   // BLOQUE 1: CONSTANTES GENERALES Y DICCIONARIO DE SUBMOTIVOS
@@ -2764,12 +2767,7 @@
     isStepInProgress = false;
     clearTimeout(scannerLoopTimeout);
     if (inboxArrivalObserver) inboxArrivalObserver.disconnect();
-    const btn = document.getElementById('lc-btn-scanner');
     const badge = document.getElementById('lc-scanner-status');
-    if (btn) {
-      btn.classList.remove('active');
-      btn.innerText = "Reanudar";
-    }
     if (badge) {
       badge.innerText = "En pausa";
     }
@@ -2785,14 +2783,9 @@
     isScanningQueue = !isScanningQueue;
     isPausedForQuestion = false;
     isStepInProgress = false;
-    const btn = document.getElementById('lc-btn-scanner');
     const badge = document.getElementById('lc-scanner-status');
 
     if (isScanningQueue) {
-      if (btn) {
-        btn.classList.add('active');
-        btn.innerText = "Pausar";
-      }
       if (badge) {
         badge.innerText = "Vigilando";
       }
@@ -3031,6 +3024,7 @@
     const miniPill = document.getElementById('lucario-disabled-pill');
 
     if (disabled) {
+      lcStopOcr();
       stopScannerIfRunning();
       if (manualObserver) manualObserver.disconnect();
       if (mainWidget) mainWidget.style.display = 'none';
@@ -3716,12 +3710,57 @@
 
   // TOA: consulta sin datos persistentes; la sesión y el modelo de petición permanecen en la pestaña TOA.
   const lcToa = {sot:'',at:0,busy:false,result:null,request:0};
+  function lcToaRowsOccupied(entry) {const rows=entry.state();return rows.length>1||rows.some(r=>r.some(Boolean));}
+  function lcEquipmentInstallEntry() {
+    const host=document.getElementById('lc-template-fields');
+    if(!host||host.hidden||lcModes.mode!=='fields')return null;
+    return lcModes.entries.find(e=>e.equipment&&e.prepare&&/^(?:EQUIPOS\s+(?:A\s+)?INSTALAR|EQUIPOS\s+ACTIVADOS)$/.test(e.label)&&e.group&&!e.group.hidden)||null;
+  }
+  function lcRenderToaEquipment(sot,value,busy) {
+    const pane=document.getElementById('lc-toa-equipment');if(!pane)return;
+    const data=value?.equipment;
+    const ticket=lcCurrentTicket();
+    const same=Boolean(sot&&ticket&&tplSotFor(ticket)===String(sot));
+    const found=Boolean(same&&!busy&&value?.status==='found'&&value.equipmentEligible===true&&value.kind!=='fuera');
+    pane.hidden=!found;
+    pane.dataset.sot=same?String(sot):'';
+    const status=document.getElementById('lc-toa-equipment-status'), cards=document.getElementById('lc-toa-equipment-counts'), apply=document.getElementById('lc-toa-equipment-prepare');
+    if(!found){cards.hidden=true;apply.hidden=true;status.textContent='';return;}
+    const available=data?.status==='available';
+    const counts=['routers','decos','repetidores'].map(key=>{const n=Number(data?.counts?.[key]);return Number.isInteger(n)&&n>=0?Math.min(640,n):0;});
+    const total=counts.reduce((a,b)=>a+b,0);
+    cards.hidden=!available;
+    const badges=cards.querySelectorAll('strong');counts.forEach((n,i)=>{if(badges[i])badges[i].textContent=String(n);});
+    status.hidden=available&&total>0;
+    status.textContent=available?'Sin equipos para instalar.':'Sin datos de equipos. Abre el detalle en TOA y vuelve a consultar.';
+    const target=available&&total?lcEquipmentInstallEntry():null;
+    apply.hidden=!target;
+    if(target){apply.disabled=lcToaRowsOccupied(target);apply.textContent=total>24?'Preparar hasta 24 filas':'Preparar filas para instalar';}
+  }
+  function lcPrepareFromToa() {
+    const ticket=lcCurrentTicket(),f=ticket?shyEnsureForm(ticket):null;
+    if(!lcCanEditFields(f)||lcToa.busy||tplSotFor(ticket)!==lcToa.sot||lcToa.result?.equipmentEligible!==true||lcToa.result?.kind==='fuera')return;
+    const data=lcToa.result?.equipment, entry=lcEquipmentInstallEntry();
+    if(!entry||data?.status!=='available'||!Array.isArray(data.items)||lcToaRowsOccupied(entry))return;
+    const approved=new Set(['EMTA','ONT','DECO IPTV','DECO HFC','REPETIDOR']);
+    const types=[];
+    for(const item of data.items.slice(0,80)){
+      if(!['routers','decos','repetidores'].includes(item?.group)||!Number.isInteger(item.qty)||item.qty<1||item.qty>8)continue;
+      for(let i=0;i<item.qty&&types.length<24;i++)types.push(approved.has(item.type)?item.type:'');
+    }
+    if(!types.length)return;
+    entry.prepare(types);
+    showToast('Filas preparadas. Confirma modelo y serie o MAC.', 'info');
+    lcRenderToaEquipment(lcToa.sot,lcToa.result,false);
+  }
+
   function lcToaRender(sot) {
     const box=document.getElementById('lc-toa-status');
     if (!box) return;
     box.style.display=sot?'block':'none';
-    if (!sot) return;
     const value=lcToa.sot===sot?lcToa.result:null;
+    lcRenderToaEquipment(sot,value,lcToa.sot===sot&&lcToa.busy);
+    if (!sot) return;
     const mark=box.querySelector('.lc-toa-dot');
     const text=box.querySelector('.lc-toa-message');
     const desc=box.querySelector('.lc-toa-worktype');
@@ -3759,7 +3798,8 @@
         lcToa.busy=false;
         const error=chrome.runtime.lastError;
         lcToa.result=error?{status:'error'}:(res && res.ok?res.result:{status:res?.status||'error'});
-        lcToaRender(sot);
+        const ticket=lcCurrentTicket();
+        if(ticket&&tplSotFor(ticket)===sot&&!isDisabledInThisTab)lcToaRender(sot);
       });
     } catch (_) {lcToa.busy=false;lcToa.result={status:'error'};lcToaRender(sot);}
   }
@@ -3777,6 +3817,7 @@
     lcRenderRejection(f);
     tplRenderPext(f);
     tplRenderAuth(f);
+    lcAssistModeRender(f);
 
     $('shy-ticket').textContent = f ? `#${f.ticketnum}` : '—';
     const sotEl = $('shy-sot');
@@ -3885,7 +3926,8 @@
     { key: 'activacion',   label: 'Activación' },
     { key: 'plan',         label: 'Cambio de plan' },
     { key: 'equipo',       label: 'Cambio de equipo' },
-    { key: 'mesh',         label: 'Activación Mesh' },
+    { key: 'mesh',         label: 'Registro de repetidor / Activación Mesh' },
+    { key: 'registro',     label: 'Registro de equipo' },
     { key: 'reenvio',      label: 'Reenvío' },
     { key: 'traslado',     label: 'Traslado externo' },
     { key: 'traslado_interno', label: 'Traslado interno' },
@@ -3919,6 +3961,7 @@
   const TPL_WHO = 'REALIZADO POR: {ASESOR}' + TPL_SUFFIX;
   const TPL_HEAD = 'MESA MULTISKILL HITSS - ';
   const TPL_DEFAULTS = {
+    registro: ['TICKET: {TICKET}', TPL_HEAD + 'REGISTRO DE EQUIPO', 'EQUIPOS REGISTRADOS: ', 'ESTADO: REGISTRADO', TPL_WHO].join('\n'),
     activacion: ['TICKET: {TICKET}', TPL_HEAD + 'ACTIVACION', 'EQUIPOS ACTIVADOS: ', '', 'ESTADO:  ACTIVADO', TPL_WHO].join('\n'),
     plan: ['TICKET: {TICKET}', TPL_HEAD + 'CAMBIO DE PLAN', '', 'EQUIPOS ACTIVOS: ', '', 'EQUIPOS RETIRAR: ', '', 'EQUIPOS INSTALAR: ', '', 'ESTADO: ATENDIDO', TPL_WHO].join('\n'),
     equipo: ['TICKET: {TICKET}', TPL_HEAD + 'CAMBIO DE EQUIPO', 'EQUIPOS RETIRAR: ', '', 'EQUIPOS INSTALAR: ', '', 'CODIGO DE AUT.: ', 'ESTADO:  ACTIVADO', 'REALIZADO POR: {ASESOR}'].join('\n'),
@@ -4145,9 +4188,9 @@
         const all = [...text.matchAll(re)];
         return all.length ? all[all.length - 1][1].trim() : '';
       };
-      const servicio = shyNorm(lastOf(/servicio\s*:\s*([^\r\n]+)/gi));
-      const sub = shyNorm(lastOf(/sub\s*motivo\s*:\s*([^\r\n]+)/gi));
-      key = tplKeyFromText(sub, servicio, shyNorm(text));
+      const servicio = shyNorm(lastOf(/(?<![\p{L}])servicio[ \t]*:[ \t]*([^\r\n]+)/giu));
+      const sub = shyNorm(lastOf(/sub[ \t]*motivo[ \t]*:[ \t]*([^\r\n]+)/gi));
+      key = lcRefineTemplate(tplKeyFromText(sub, servicio, ""), servicio, sub, text);
       const sots = [...text.matchAll(/SOT\s*[:#-]?\s*(\d{5,12})/gi)];
       sot = sots.length ? sots[sots.length - 1][1] : '';
     } catch (e) { }
@@ -4217,15 +4260,8 @@
     const isPreviousGenerated = tplIsKnownGeneratedText(f);
     if (String(f.obs || '').trim() && !f.obsAuto && !isPreviousGenerated) return;
     const name = tplGetName();
-    let key = tplDetect(f.ticketnum);
-    if (!key || key === 'cintillo_?') return;
-    if (key.indexOf('pext_') === 0) {
-      // Derivación a PEXT: la plantilla depende del tipo elegido en el combo
-      const opts = tplPextOptions(key) || [...TPL_PEXT.ftth, ...TPL_PEXT.hfc];
-      const chosen = opts.find((o) => o.key === f.pextType);
-      if (!chosen) return;
-      key = chosen.key;
-    }
+    const key = tplResolvedKey(f);
+    if (!key) return;
 
     const text = tplBuild(key, f.ticketnum, name, (key.startsWith('pext_ftth_') || key === 'mantto') ? tplCollectText(f.ticketnum) : '');
     if (text && text !== f.obs) {
@@ -4240,7 +4276,7 @@
     const sel = document.getElementById('tpl-pext-select');
     if (!wrap || !sel) return;
     const group = f ? tplDetect(f.ticketnum) : null;
-    const isPext = Boolean(group && group.indexOf('pext_') === 0);
+    const isPext = Boolean(f && lcCanEditFields(f) && ['pext_ftth','pext_hfc','pext_?'].includes(group));
     wrap.style.display = isPext ? 'block' : 'none';
     if (!isPext) return;
     if (sel.dataset.group !== group) {
@@ -4363,13 +4399,13 @@
     const wrap = document.getElementById('lc-auth-wrap');
     const modal = document.getElementById('lc-auth-modal');
     if (!wrap || !modal) return;
-    const eligible = Boolean(f && ['reenvio', 'mantto'].includes(tplDetect(f.ticketnum))); 
+    const eligible = Boolean(f && ['reenvio', 'mantto'].includes(tplResolvedKey(f))); 
     wrap.style.display = eligible ? 'block' : 'none';
     const disabled = !eligible || f.state === 'closed' || f.state === 'closing';
     const openButton = document.getElementById('lc-auth-open');
     if (openButton) openButton.disabled = disabled;
     const restoreButton = document.getElementById('lc-auth-mantto-restore');
-    const isMantto = eligible && tplDetect(f.ticketnum) === 'mantto';
+    const isMantto = eligible && tplResolvedKey(f) === 'mantto';
     if (restoreButton) {
       restoreButton.style.display = isMantto && f.authCode && !f.authVoided ? 'block' : 'none';
       restoreButton.disabled = disabled;
@@ -4397,9 +4433,31 @@
 
   function authIdentifier(raw) {
     let value = String(raw).trim().toUpperCase().replace(/^[\s:"']+|[\s"']+$/g,'');
-    value = value.replace(/^(?:S\s*[/.]?\s*N|SERIAL(?:\s+NUMBER)?|SERIE(?:\s+(?:ONT|REPETIDOR))?|C[M]?[\s-]*MAC|MAC|U\.?A\.?)[\s.:=#-]+/, '').replace(/^[\s:"']+|[\s"']+$/g, '');
+    value = value.replace(/^(?:(?:D\s*-\s*)?S\s*[/.]?\s*N|SERIAL(?:\s+NUMBER)?|SERIE(?:\s+(?:ONT|REPETIDOR))?|C[M]?[\s-]*MAC|MAC|U\.?A\.?)[\s.:=#-]+/, '').replace(/^[\s:"']+|[\s"']+$/g, '');
     if (/^(?:[\dA-F]{2}[:-]){5}[\dA-F]{2}$|^(?:[\dA-F]{4}\.){2}[\dA-F]{4}$/.test(value)) return value.replace(/[:.-]/g,'');
     return /^[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(value) ? value : '';
+  }
+
+  function authRepeaterModel(raw, type = '') {
+    const id = authIdentifier(raw);
+    if (/^ZTEY[A-Z0-9-]{3,}$/.test(id)) return 'ZXHN H3601P';
+    // Una serie Huawei también puede ser de una ONT: solo sugerir K562E-10 en un campo de repetidor.
+    if (type === 'REPETIDOR' && /^(?:4[A-Z0-9]{6,22}|HWTC[A-Z0-9]{6,19})$/.test(id)) return 'K562E-10';
+    return '';
+  }
+
+  function authShortRepeaterName(label) {
+    return (/\bZXHN\s+H3601P\b/i.test(label) ? 'ZXHN H3601P' :
+      /\bK562E-10\b/i.test(label) ? 'K562E-10' : String(label || ''));
+  }
+
+  function lcRepeaterFieldText(raw) {
+    const value = String(raw || '').trim();
+    const [series, ...suffix] = value.split(/\s+\/\s+/);
+    const id = authIdentifier(series);
+    if (!id) return value;
+    const model = authRepeaterModel(id, 'REPETIDOR') || authShortRepeaterName(suffix.join(' / '));
+    return model ? id + ' / ' + model : value;
   }
 
   function formattedCableMac(raw) {
@@ -4427,7 +4485,7 @@
     function show(open) {
       if (open) {
         panel.showPopover();
-        const anchor = toggle.closest('.lc-header').getBoundingClientRect();
+        const anchor = (toggle.closest('.lc-tool-row') || toggle).getBoundingClientRect();
         place(position?.x ?? anchor.left - panel.offsetWidth - 8, position?.y ?? anchor.top);
       } else {
         panel.hidePopover();
@@ -4490,19 +4548,19 @@
     render();
   }
 
-  function authEquipmentList(container, catalog) {
+  function authEquipmentList(container, catalog, allowOcr = false) {
     const types = {
       EMTA: [...new Set(catalog.modelos.hfc.flatMap(x => x.split(' / ')))],
       ONT: catalog.modelos.ftth,
       'DECO IPTV': catalog.decos.iptv,
       'DECO HFC': catalog.decos.hfc,
-      REPETIDOR: catalog.repetidores
+      REPETIDOR: [...new Set(['ZXHN H3601P', 'K562E-10', ...(catalog.repetidores || []).map(authShortRepeaterName)])]
     };
     const rows = document.createElement('div');
     const add = document.createElement('button');
     add.type = 'button';
     add.className = 'lc-auth-equipment-add';
-    add.textContent = container.id.endsWith('remove') ? '+ Agregar retiro' : '+ Agregar instalación';
+    add.textContent = container.dataset.addLabel || (container.id.endsWith('remove') ? '+ Agregar retiro' : '+ Agregar instalación');
     container.append(rows, add);
     function suggest(raw) {
       const id = authIdentifier(raw);
@@ -4510,6 +4568,8 @@
       const hit = /^[A-F0-9]{12}$/.test(mac) && catalog.ouiHfc[mac.slice(0,6)];
       if (hit) return ['EMTA',hit.split(' / ')];
       if (/^M[A-Z0-9-]*$/.test(id)) return ['DECO HFC', []];
+      const repeater = authRepeaterModel(id);
+      if (repeater) return ['REPETIDOR',[repeater]];
       if (/^ZTEATV/.test(id)) return ['DECO IPTV', ['B866V2','B866V2-H']];
       if (/^GZ/.test(id)) return ['DECO IPTV', ['SEI800AMXPE']];
       if (/^(?:HWTC|48575443)/.test(id)) return ['ONT',catalog.ontHuawei];
@@ -4534,20 +4594,33 @@
         const normalized = authIdentifier(input.value);
         if (normalized) input.value = normalized;
       }
-      serial.onblur = () => { clean(serial); serial.value = formattedCableMac(serial.value) || serial.value; };
+      serial.onblur = () => {
+        clean(serial);
+        if (type.value === 'EMTA' || !type.value) serial.value = formattedCableMac(serial.value) || serial.value;
+      };
       ua.onblur = () => clean(ua);
       type.add(new Option('Detectar tipo',''));
       Object.keys(types).forEach(k => type.add(new Option(k,k)));
       let pinned = false;
       function update() {
         const [detected,hits] = suggest(serial.value);
-        if (!pinned) type.value = detected;
+        const zte = authRepeaterModel(serial.value);
+        if (zte) {
+          if (type.value !== 'REPETIDOR') pinned = false;
+          type.value = 'REPETIDOR';
+        } else if (!pinned) {
+          type.value = detected;
+        }
         showDecoFields();
         const options = types[type.value] || [];
+        const previousModel = model.value;
+        const repeater = type.value === 'REPETIDOR' ? authRepeaterModel(serial.value, type.value) : '';
         model.replaceChildren(new Option('Elegir modelo',''));
         options.forEach(k => model.add(new Option(k,k)));
         model.add(new Option('Modelo sin identificar','SIN IDENTIFICAR'));
-        if (detected === type.value && hits.length === 1) model.value = hits[0];
+        if (repeater) model.value = repeater;
+        else if (type.value === 'REPETIDOR' && options.includes(previousModel)) model.value = previousModel;
+        else if (detected === type.value && hits.length === 1) model.value = hits[0];
         if (detected === type.value && hits.length > 1) model.options[0].text = 'Posibles: '+hits.join(' / ');
       }
       serial.oninput = () => {
@@ -4565,6 +4638,10 @@
       };
       type.onchange = () => { pinned = !!type.value; update(); };
       remove.onclick = () => { row.remove(); if (!rows.children.length) addRow(); };
+      if (allowOcr) {
+        const scan=document.createElement('button');scan.type='button';scan.className='lc-template-ocr';scan.textContent='🎯 Escanear equipo';scan.setAttribute('aria-pressed','false');scan.title='Selecciona una foto del chat (Esc para cancelar)';
+        scan.onclick=()=>lcOpenOcr(serial,type.value==='EMTA'?'MAC':type.value?'Serie':'equipo',ua,scan);row.append(scan);
+      }
       rows.append(row);
       update();
       return serial;
@@ -4573,22 +4650,23 @@
     for (const ev of ['keydown','keypress','keyup']) container.addEventListener(ev,e=>e.stopPropagation());
     return {
       reset() { rows.replaceChildren(); addRow(); },
-      read() {
+      read(silent = false) {
         const lines = [];
         for (const row of rows.children) {
           const [serial,ua,type,model] = row.children;
           const deco = type.value.startsWith('DECO');
           const idField = type.value === 'DECO HFC' ? ua : serial;
           const id = authIdentifier(idField.value);
-          const missing = [type, model].find(el => !el.value);
-          if (missing || !id) { (missing || idField).focus(); return ''; }
+          const repeatModel = authRepeaterModel(serial.value, type.value);
+          const missing = !type.value ? type : !model.value && !repeatModel ? model : null;
+          if (missing || !id) { if(silent)continue; (missing || idField).focus(); return ''; }
           if (deco) {
             const sn = authIdentifier(serial.value);
-            if (type.value === 'DECO HFC' && !sn) { serial.focus(); return ''; }
-            const parts = type.value === 'DECO HFC' ? [sn, id, model.value] : ['FTTH',model.value];
+            if (type.value === 'DECO HFC' && !sn) { if(silent)continue; serial.focus(); return ''; }
+            const parts = type.value === 'DECO HFC' ? [sn, id, model.value] : [sn,model.value];
             lines.push('DECO: '+parts.join(' / '));
           } else {
-            lines.push(type.value+': '+(type.value === 'EMTA' ? formattedCableMac(id) || id : id)+' / '+model.value);
+            lines.push(type.value+': '+(type.value === 'EMTA' ? formattedCableMac(id) || id : id)+' / '+(type.value === 'REPETIDOR' ? repeatModel || model.value : model.value));
           }
         }
         return lines.join('\n');
@@ -4598,12 +4676,51 @@
 
   function authInit() {
     const get = (id) => document.getElementById(id);
+    const profileForm = get('lc-profile-editor-form');
     const advisor = get('lc-auth-advisor');
-    if (advisor) advisor.value = authAdvisorId();
+    const name = get('lc-asesor');
+    const status = get('lc-profile-editor-status');
+    function syncEditor(profile) {
+      advisorProfile = profile;
+      name.value = profile.name;
+      advisor.value = profile.code;
+      authMigrateLegacy();
+      authRefreshCounters();
+      authUpdatePreview();
+      tplKickSoon();
+    }
+    if (profileForm) {
+      name.value = advisorProfile.name;
+      advisor.value = advisorProfile.code;
+      for (const type of ['keydown','keyup','keypress']) profileForm.addEventListener(type, event=>event.stopPropagation());
+      profileForm.addEventListener('input', () => { status.hidden = true; });
+      profileForm.addEventListener('submit', event => {
+        event.preventDefault(); event.stopPropagation();
+        const profile = parseAdvisorProfile({name:name.value,code:advisor.value});
+        status.hidden = false;
+        if (!profile || !/^E[A-Z0-9]{1,23}$/.test(profile.code)) {
+          status.textContent = 'Ingresa tu nombre y una cuenta E válida.';
+          return;
+        }
+        try {
+          localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+          syncEditor(profile);
+          status.textContent = 'Perfil guardado.';
+        } catch {
+          status.textContent = 'No se pudo guardar el perfil.';
+        }
+      });
+      window.addEventListener('storage', event => {
+        if (event.key !== PROFILE_KEY) return;
+        const saved = readAdvisorProfile();
+        if (saved) syncEditor(saved);
+      });
+    }
     authMigrateLegacy();
     const counterPanel = get('lc-auth-counter-panel');
     get('lc-auth-counter-toggle')?.addEventListener('click', () => {
       counterPanel.style.display = counterPanel.style.display === 'none' ? 'block' : 'none';
+      get('lc-auth-counter-toggle').setAttribute('aria-expanded', String(counterPanel.style.display !== 'none'));
       const resetConfirm = get('lc-auth-counter-reset-confirm');
       if (resetConfirm) resetConfirm.style.display = 'none';
       authRefreshCounters();
@@ -4659,14 +4776,15 @@
       const id = reduxSelectedTicketNum || getCurrentTicketNumber() || null;
       return id ? shyEnsureForm(id) : null;
     };
-    const catalog = {"modelos": {"hfc": ["CGA2121 CM", "F@ST3686 CM", "FAST3686V2.2 CM", "FAST3890V3 CM", "Infinity601 CM", "TG2482AL CM", "TG3442A CM", "CGA4233CLP2 CM", "TC7300 / DPC3940L", "TC7300", "DPC3940L", "TG862A", "TG862G", "TG1662G / TG862G", "TG1672G / TG862G", "DPC3928S", "DPQ3925"], "ftth": ["HG8145V5", "F6600PV9.0.12", "F680V6.0.08", "HG8145X6-10", "HG8145X6-13", "HG8245W5-6T", "F@ST5670v2"]}, "ouiHfc": {"109397": "TG2482AL CM", "184859": "Infinity601 CM", "207355": "TG862G", "302478": "F@ST3686 CM", "407009": "TG862G", "482952": "FAST3890V3 CM", "509551": "TG2482AL CM", "589043": "F@ST3686 CM", "601971": "TG1662G / TG862G", "786559": "F@ST3686 CM", "CC00F1": "FAST3890V3 CM", "D0CF0E": "FAST3890V3 CM", "20B82B": "FAST3890V3 CM", "7C1689": "FAST3890V3 CM", "4C195D": "FAST3890V3 CM", "E4C0E2": "FAST3890V3 CM", "C4EB41": "FAST3890V3 CM", "E8D2FF": "FAST3890V3 CM", "ECBEDD": "FAST3890V3 CM", "F8084F": "FAST3890V3 CM", "D06EDE": "FAST3890V3 CM", "2C79D7": "FAST3890V3 CM", "65FD96": "FAST3686V2.2 CM", "3C585D": "FAST3686V2.2 CM", "B0FC88": "FAST3686V2.2 CM", "5447CC": "FAST3686V2.2 CM", "C03C04": "F@ST3686 CM", "506F0C": "FAST3686V2.2 CM", "345D9E": "FAST3686V2.2 CM", "C1689C": "FAST3686V2.2 CM", "D833B7": "FAST3686V2.2 CM", "64FD96": "FAST3686V2.2 CM", "8CFDDE": "FAST3686V2.2 CM", "44D454": "FAST3686V2.2 CM", "981E19": "FAST3686V2.2 CM", "3093BC": "FAST3686V2.2 CM", "582FF7": "FAST3686V2.2 CM", "E8ADA6": "FAST3686V2.2 CM", "700B01": "FAST3686V2.2 CM", "D05794": "FAST3686V2.2 CM", "5CB13E": "FAST3686V2.2 CM", "A86ABB": "FAST3686V2.2 CM", "6CBAB8": "FAST3686V2.2 CM", "A08E78": "F@ST3686 CM", "A039EE": "FAST3686V2.2 CM", "AC3B77": "FAST3686V2.2 CM", "AC4CA5": "CGA2121 CM", "F8D2AC": "CGA2121 CM", "D4E2CB": "CGA2121 CM", "B85E71": "CGA2121 CM", "B8A535": "CGA2121 CM", "10A793": "CGA2121 CM", "1C9ECC": "CGA4233CLP2 CM", "ECA81F": "CGA2121 CM", "8C6A8D": "CGA2121 CM", "4075C3": "CGA2121 CM", "989D5D": "CGA2121 CM", "484BD4": "CGA2121 CM", "E4BFFA": "CGA2121 CM", "08A7C0": "CGA2121 CM", "441C12": "CGA2121 CM", "8417EF": "CGA2121 CM", "5C7695": "CGA2121 CM", "10C25A": "CGA2121 CM", "80D04A": "CGA2121 CM", "383FB3": "CGA2121 CM", "889E68": "CGA2121 CM", "A0FF70": "CGA2121 CM", "705A9E": "TC7300 / DPC3940L", "FC528D": "TC7300", "F44B2A": "DPC3940L", "1C937C": "TG3442A CM", "8C763F": "TG3442A CM", "D46C6D": "TG3442A CM", "10E177": "TG3442A CM", "F8790A": "TG3442A CM", "C09435": "TG3442A CM", "ECA940": "TG2482AL CM", "A8705D": "TG3442A CM", "ACDB48": "TG3442A CM", "50A5DC": "TG2482AL CM", "189C27": "TG2482AL CM", "90C792": "TG2482AL CM", "8871B1": "TG2482AL CM", "901ACA": "TG2482AL CM", "9CC8FC": "TG2482AL CM", "FCAE34": "TG2482AL CM", "948FCF": "TG2482AL CM", "748A0D": "TG2482AL CM", "D43FCB": "TG2482AL CM", "C863FC": "TG2482AL CM", "F0AF85": "TG2482AL CM", "8C61A3": "TG2482AL CM", "D4AB82": "TG2482AL CM", "704FB8": "TG2482AL CM", "3C0461": "TG2482AL CM", "A811FC": "TG2482AL CM", "F8F532": "TG2482AL CM", "4C1265": "TG2482AL CM", "8C09F4": "TG862A", "C83FB4": "TG1672G / TG862G", "384C90": "TG862G", "ACEC80": "TG862G", "BCCAB5": "TG862G", "14ABF0": "TG862G", "E8ED05": "TG862G", "986B3D": "TG862G", "083E0C": "TG862G", "14CFE2": "TG862G", "E83EFC": "TG862G", "78719C": "TG862A", "94E8C5": "TG862A", "ACB313": "TG862A", "D40598": "TG862A", "481D70": "DPC3928S", "105F49": "DPQ3925"}, "decos": {"iptv": ["B866V2", "B866V2-H", "SEI800AMXPE"], "hfc": ["DCX525", "DTA 101", "DCX700"]}, "ontHuawei": ["HG8145V5", "HG8145X6-10", "HG8145X6-13", "HG8245W5-6T"], "ontZte": ["F6600PV9.0.12", "F680V6.0.08"], "repetidores": ["REPETIDOR ZXHN H3601P 180000528400 ZTE", "ROUTER K562E-10 50087708 HUAWEI"]};
+    const catalog = {"modelos": {"hfc": ["CGA2121 CM", "F@ST3686 CM", "FAST3686V2.2 CM", "FAST3890V3 CM", "Infinity601 CM", "TG2482AL CM", "TG3442A CM", "CGA4233CLP2 CM", "TC7300 / DPC3940L", "TC7300", "DPC3940L", "TG862A", "TG862G", "TG1662G / TG862G", "TG1672G / TG862G", "DPC3928S", "DPQ3925"], "ftth": ["HG8145V5", "F6600PV9.0.12", "F680V6.0.08", "HG8145X6-10", "HG8145X6-13", "HG8245W5-6T", "F@ST5670v2"]}, "ouiHfc": {"109397": "TG2482AL CM", "184859": "Infinity601 CM", "207355": "TG862G", "302478": "F@ST3686 CM", "407009": "TG862G", "482952": "FAST3890V3 CM", "509551": "TG2482AL CM", "589043": "F@ST3686 CM", "601971": "TG1662G / TG862G", "786559": "F@ST3686 CM", "CC00F1": "FAST3890V3 CM", "D0CF0E": "FAST3890V3 CM", "20B82B": "FAST3890V3 CM", "7C1689": "FAST3890V3 CM", "4C195D": "FAST3890V3 CM", "E4C0E2": "FAST3890V3 CM", "C4EB41": "FAST3890V3 CM", "E8D2FF": "FAST3890V3 CM", "ECBEDD": "FAST3890V3 CM", "F8084F": "FAST3890V3 CM", "D06EDE": "FAST3890V3 CM", "2C79D7": "FAST3890V3 CM", "65FD96": "FAST3686V2.2 CM", "3C585D": "FAST3686V2.2 CM", "B0FC88": "FAST3686V2.2 CM", "5447CC": "FAST3686V2.2 CM", "C03C04": "F@ST3686 CM", "506F0C": "FAST3686V2.2 CM", "345D9E": "FAST3686V2.2 CM", "C1689C": "FAST3686V2.2 CM", "D833B7": "FAST3686V2.2 CM", "64FD96": "FAST3686V2.2 CM", "8CFDDE": "FAST3686V2.2 CM", "44D454": "FAST3686V2.2 CM", "981E19": "FAST3686V2.2 CM", "3093BC": "FAST3686V2.2 CM", "582FF7": "FAST3686V2.2 CM", "E8ADA6": "FAST3686V2.2 CM", "700B01": "FAST3686V2.2 CM", "D05794": "FAST3686V2.2 CM", "5CB13E": "FAST3686V2.2 CM", "A86ABB": "FAST3686V2.2 CM", "6CBAB8": "FAST3686V2.2 CM", "A08E78": "F@ST3686 CM", "A039EE": "FAST3686V2.2 CM", "AC3B77": "FAST3686V2.2 CM", "AC4CA5": "CGA2121 CM", "F8D2AC": "CGA2121 CM", "D4E2CB": "CGA2121 CM", "B85E71": "CGA2121 CM", "B8A535": "CGA2121 CM", "10A793": "CGA2121 CM", "1C9ECC": "CGA4233CLP2 CM", "ECA81F": "CGA2121 CM", "8C6A8D": "CGA2121 CM", "4075C3": "CGA2121 CM", "989D5D": "CGA2121 CM", "484BD4": "CGA2121 CM", "E4BFFA": "CGA2121 CM", "08A7C0": "CGA2121 CM", "441C12": "CGA2121 CM", "8417EF": "CGA2121 CM", "5C7695": "CGA2121 CM", "10C25A": "CGA2121 CM", "80D04A": "CGA2121 CM", "383FB3": "CGA2121 CM", "889E68": "CGA2121 CM", "A0FF70": "CGA2121 CM", "705A9E": "TC7300 / DPC3940L", "FC528D": "TC7300", "F44B2A": "DPC3940L", "1C937C": "TG3442A CM", "8C763F": "TG3442A CM", "D46C6D": "TG3442A CM", "10E177": "TG3442A CM", "F8790A": "TG3442A CM", "C09435": "TG3442A CM", "ECA940": "TG2482AL CM", "A8705D": "TG3442A CM", "ACDB48": "TG3442A CM", "50A5DC": "TG2482AL CM", "189C27": "TG2482AL CM", "90C792": "TG2482AL CM", "8871B1": "TG2482AL CM", "901ACA": "TG2482AL CM", "9CC8FC": "TG2482AL CM", "FCAE34": "TG2482AL CM", "948FCF": "TG2482AL CM", "748A0D": "TG2482AL CM", "D43FCB": "TG2482AL CM", "C863FC": "TG2482AL CM", "F0AF85": "TG2482AL CM", "8C61A3": "TG2482AL CM", "D4AB82": "TG2482AL CM", "704FB8": "TG2482AL CM", "3C0461": "TG2482AL CM", "A811FC": "TG2482AL CM", "F8F532": "TG2482AL CM", "4C1265": "TG2482AL CM", "8C09F4": "TG862A", "C83FB4": "TG1672G / TG862G", "384C90": "TG862G", "ACEC80": "TG862G", "BCCAB5": "TG862G", "14ABF0": "TG862G", "E8ED05": "TG862G", "986B3D": "TG862G", "083E0C": "TG862G", "14CFE2": "TG862G", "E83EFC": "TG862G", "78719C": "TG862A", "94E8C5": "TG862A", "ACB313": "TG862A", "D40598": "TG862A", "481D70": "DPC3928S", "105F49": "DPQ3925"}, "decos": {"iptv": ["B866V2", "B866V2-H", "SEI800AMXPE"], "hfc": ["DCX525", "DTA 101", "DCX700"]}, "ontHuawei": ["HG8145V5", "HG8145X6-10", "HG8145X6-13", "HG8245W5-6T"], "ontZte": ["F6600PV9.0.12", "F680V6.0.08"], "repetidores": ["ZXHN H3601P", "K562E-10"]};
+    lcModes.catalog=catalog; lcModes.rendered='';
     initMacConverter(catalog);
-    const retire = authEquipmentList(get("lc-auth-remove"), catalog);
-    const install = authEquipmentList(get("lc-auth-install"), catalog);
+    const retire = authEquipmentList(get("lc-auth-remove"), catalog, true);
+    const install = authEquipmentList(get("lc-auth-install"), catalog, true);
     get('lc-auth-open')?.addEventListener('click', () => {
       authMigrateLegacy();
       const f = current();
-      if (!f || !['reenvio', 'mantto'].includes(tplDetect(f.ticketnum)) || f.state === 'closed' || f.state === 'closing') return;
+      if (!f || !['reenvio', 'mantto'].includes(tplResolvedKey(f)) || f.state === 'closed' || f.state === 'closing') return;
       const modal = get('lc-auth-modal');
       modal.dataset.ticket = f.ticketnum;
       retire.reset();
@@ -4687,10 +4805,10 @@
     });
     get('lc-auth-create')?.addEventListener('click', () => {
       const f = current(); const modal = get('lc-auth-modal');
-      if (!f || String(f.ticketnum) !== modal.dataset.ticket || !['reenvio', 'mantto'].includes(tplDetect(f.ticketnum))) return;
+      if (!f || String(f.ticketnum) !== modal.dataset.ticket || !['reenvio', 'mantto'].includes(tplResolvedKey(f))) return;
       if (f.state === 'closed' || f.state === 'closing') return;
       const removeMac = retire.read();
-      const isMantto = tplDetect(f.ticketnum) === 'mantto';
+      const isMantto = tplResolvedKey(f) === 'mantto';
       const installMac = isMantto ? '' : install.read();
       const reasonText = (reason.value === 'OTHER' ? get('lc-auth-other').value : reason.value).trim().toUpperCase();
       if (!authAdvisorId() || !/^[A-Z0-9]+$/.test(authAdvisorId())) {
@@ -4729,7 +4847,7 @@
     // Volver a la plantilla de mantenimiento en el MISMO recuadro de editor.
     get('lc-auth-mantto-restore')?.addEventListener('click', () => {
       const f = current();
-      if (!f || tplDetect(f.ticketnum) !== 'mantto' || f.state === 'closed' || f.state === 'closing') return;
+      if (!f || tplResolvedKey(f) !== 'mantto' || f.state === 'closed' || f.state === 'closing') return;
       const previous = String(f.manttoSavedText || '').trim();
       f.obs = previous || tplBuild('mantto', f.ticketnum, tplGetName(), tplCollectText(f.ticketnum));
       f.obsEdited = true; f.obsAuto = false; f.obsDirty = true;
@@ -4784,6 +4902,7 @@
         const f = tkt ? shyEnsureForm(tkt) : null;
         if (!f) return;
         if (f.state === 'closed' || f.state === 'closing') return;
+        if(f.motivo==='irrelevante')return;
         const hasManual = f.obsEdited && String(f.obs || '').trim();
         if (pextSel.value && hasManual && !window.confirm('Ya editaste el texto. ¿Reemplazarlo por la plantilla elegida?')) {
           pextSel.value = f.pextType || '';
@@ -4843,8 +4962,6 @@
         tplKickSoon();
       });
     }
-    const nameInput = document.getElementById('lc-asesor');
-    if (nameInput) nameInput.value = tplGetName();
   }
 
   // Inicia (o reinicia) la cuenta de 3 minutos de un ticket
@@ -5026,6 +5143,7 @@
     });
 
     tplInit();
+    lcInitTools();
     authInit();
 
     closurePanelRefreshTimer = setInterval(shyUiTick, 400);
@@ -5043,10 +5161,10 @@
   }
 
   function initUI() {
-    if (window.__lucarioContentRuntimeVersion === '2.1.0-lucario' && document.getElementById('lucario-container')) {
+    if (window.__lucarioContentRuntimeVersion === '2.6.16-lucario' && document.getElementById('lucario-container')) {
       return;
     }
-    window.__lucarioContentRuntimeVersion = '2.1.0-lucario';
+    window.__lucarioContentRuntimeVersion = '2.6.16-lucario';
 
     const oldContainer = document.getElementById('lucario-container');
     if (oldContainer) oldContainer.remove();
@@ -5087,7 +5205,6 @@ container.setAttribute('data-darkreader-ignore', '');
           <span class="lc-title-text">LUCARIO - EXP</span>
         </div>
         <div class="lc-actions">
-          <button type="button" id="lc-mac-toggle" class="lc-btn-icon" title="Convertidor EMTA" aria-label="Convertidor EMTA" aria-expanded="false" aria-controls="lc-mac-panel">🔄</button>
           <button id="lc-btn-disable-tab" class="lc-btn-disable-tab" title="Activo / No activo en esta pestaña">Activo</button>
           <button id="lc-btn-collapse" class="lc-btn-icon" title="Minimizar">–</button>
         </div>
@@ -5105,17 +5222,47 @@ container.setAttribute('data-darkreader-ignore', '');
           <small role="status"></small>
         </form>
 
-        <div class="lc-asesor-row">
-          <label class="lc-asesor-label" for="lc-asesor">Asesor</label>
-          <input id="lc-asesor" class="lc-asesor-input" type="text" maxlength="60" autocomplete="off" spellcheck="false" readonly>
-        </div>
-        <div class="lc-auth-advisor-row">
-          <label class="lc-asesor-label" for="lc-auth-advisor">Cod. asesor</label>
-          <input id="lc-auth-advisor" class="lc-asesor-input" type="text" maxlength="24" autocomplete="off" spellcheck="false" readonly>
-          <button type="button" class="lc-auth-counter-toggle" id="lc-auth-counter-toggle" title="Ajustar contador diario">Códigos</button>
-        </div>
+        <form id="lc-sac-panel" popover="manual" role="dialog" aria-labelledby="lc-sac-title">
+          <header class="lc-sac-handle" id="lc-sac-handle" title="Arrastra para mover el panel">
+            <img class="lc-sac-emblem" src="${imgChibi}" alt="" draggable="false">
+            <div class="lc-sac-heading"><small>Lucario EXP</small><strong id="lc-sac-title">Historial SAC</strong></div>
+            <span class="lc-sac-grip" aria-hidden="true">⋮⋮</span>
+            <button type="button" id="lc-sac-close" aria-label="Cerrar SAC" title="Cerrar SAC">×</button>
+          </header>
+          <div class="lc-sac-body">
+            <div class="lc-sac-note"><span>Solo consulta</span> No modifica la plantilla.</div>
+            <p class="lc-sac-open-tip">Deja SAC abierto en otra pestaña o ventana de Edge.</p>
+            <label for="lc-sac-serial">Serie de ONT</label>
+            <div class="lc-sac-search-row"><input id="lc-sac-serial" class="lc-auth-input" placeholder="Escribe o pega la serie" autocomplete="off" spellcheck="false" maxlength="35">
+              <button type="submit" id="lc-sac-search">Consultar</button>
+            </div>
+            <div id="lc-sac-filter-wrap" hidden><label for="lc-sac-filter">Filtrar historial</label><input id="lc-sac-filter" class="lc-auth-input" type="search" placeholder="Acción, fecha o estado" autocomplete="off"></div>
+            <p id="lc-sac-status" role="status">Introduce una serie ONT.</p>
+            <div class="lc-sac-scroll"><table id="lc-sac-table" hidden><thead><tr><th scope="col">Acción</th><th scope="col">Fecha</th></tr></thead><tbody id="lc-sac-body"></tbody></table></div>
+          </div>
+        </form>
+
+        <nav class="lc-tool-row" aria-label="Herramientas de Lucario">
+          <button type="button" class="lc-tool-btn" id="lc-auth-counter-toggle" title="Ajustar contador diario" aria-controls="lc-auth-counter-panel" aria-expanded="false">Códigos</button>
+          <button type="button" id="lc-mac-toggle" class="lc-tool-btn" title="Convertidor EMTA" aria-label="Convertidor EMTA" aria-expanded="false" aria-controls="lc-mac-panel">EMTA</button>
+          <button type="button" id="lc-sac-toggle" class="lc-tool-btn" title="Historial SAC" aria-controls="lc-sac-panel" aria-expanded="false">SAC</button>
+        </nav>
         <div class="lc-auth-counter-panel" id="lc-auth-counter-panel" style="display:none;">
           <div class="lc-auth-heading">Secuencia de autorización</div>
+          <details class="lc-profile-editor"><summary>Editar perfil de asesor</summary>
+            <form id="lc-profile-editor-form">
+              <div class="lc-asesor-row">
+                <label class="lc-asesor-label" for="lc-asesor">Nombre</label>
+                <input class="lc-asesor-input" id="lc-asesor" required maxlength="60" autocomplete="off">
+              </div>
+              <div class="lc-auth-advisor-row">
+                <label class="lc-asesor-label" for="lc-auth-advisor">Cuenta E</label>
+                <input class="lc-asesor-input" id="lc-auth-advisor" required maxlength="24" autocomplete="off" spellcheck="false">
+              </div>
+              <button class="shy-btn shy-btn-send" type="submit">Guardar perfil</button>
+              <p role="status" aria-live="polite" id="lc-profile-editor-status" hidden></p>
+            </form>
+          </details>
           <div class="lc-auth-next" id="lc-auth-counter-day"></div>
           <label class="shy-label" for="lc-auth-counter-used">Códigos usados hoy</label>
           <div class="lc-auth-counter-controls">
@@ -5140,15 +5287,16 @@ container.setAttribute('data-darkreader-ignore', '');
           </div>
         </div>
 
-        <div class="lc-scanner-panel">
-          <button id="lc-btn-scanner" class="lc-btn-scanner ${isScanningQueue ? 'active' : ''}">
-            ${isScanningQueue ? 'Pausar' : 'Reanudar'}
-          </button>
-        </div>
-
         <div class="shy-card" id="shy-card">
           <div class="shy-head"><span class="shy-title">Cierre</span><span class="shy-head-right"><span class="shy-ticket shy-copy" id="shy-ticket" title="Clic para copiar el ticket">—</span><span class="shy-ticket shy-copy shy-sot" id="shy-sot" title="Clic para copiar la SOT" style="display: none;"></span><button type="button" class="lc-gear" id="tpl-gear" title="Configurar plantillas">⚙</button></span></div>
           <div id="lc-toa-status" class="lc-toa-status" style="display:none"><span class="lc-toa-dot"></span><div class="lc-toa-lines"><div class="lc-toa-message">TOA: pendiente de consulta</div><div class="lc-toa-worktype"></div></div><button id="lc-toa-refresh" class="lc-toa-refresh" type="button" title="Volver a consultar la SOT en TOA">↻</button></div>
+          <section id="lc-toa-equipment" aria-labelledby="lc-toa-equipment-title" hidden>
+            <div class="lc-toa-equip-line"><h3 id="lc-toa-equipment-title">A instalar</h3>
+              <div id="lc-toa-equipment-counts" hidden><span title="Router, ONT o EMTA">Router <strong>0</strong></span><span>Deco <strong>0</strong></span><span title="Repetidor / Mesh">Mesh <strong>0</strong></span></div>
+            </div>
+            <p id="lc-toa-equipment-status" role="status" hidden></p>
+            <button type="button" id="lc-toa-equipment-prepare" class="lc-template-ocr" hidden>Preparar filas para instalar</button>
+          </section>
           <div class="tpl-settings" id="tpl-settings" style="display: none;">
             <div class="shy-label">Editar plantilla</div>
             <select class="tpl-select" id="tpl-set-key"></select>
@@ -5163,6 +5311,13 @@ container.setAttribute('data-darkreader-ignore', '');
               <button type="button" class="shy-btn shy-btn-cancel" id="tpl-set-reset">Restaurar</button>
             </div>
           </div>
+          <section id="lc-template-assist" hidden>
+            <label class="shy-label" for="lc-template-mode">Modo de plantilla</label>
+            <select class="tpl-select" id="lc-template-mode"><option value="simple">Solo plantilla</option><option value="fields">Autocompletado</option></select>
+            <div id="lc-template-fallback-wrap" hidden><label class="shy-label" for="lc-template-fallback">Tipo de gestión</label><select class="tpl-select" id="lc-template-fallback"></select></div>
+            <div id="lc-template-fields" hidden></div>
+          </section>
+
           <div class="tpl-pext" id="tpl-pext-wrap" style="display: none;">
             <div class="shy-label">Tipo de derivación <span id="tpl-pext-tech" class="tpl-pext-tech"></span></div>
             <select class="tpl-select" id="tpl-pext-select"></select>
@@ -5249,7 +5404,6 @@ container.setAttribute('data-darkreader-ignore', '');
     const collapseBtn = container.querySelector('#lc-btn-collapse');
     const miniCube = container.querySelector('#lc-mini-cube');
     const disableTabBtn = container.querySelector('#lc-btn-disable-tab');
-    const scannerBtn = container.querySelector('#lc-btn-scanner');
     const dragHandle = container.querySelector('#lc-drag-handle');
 
     collapseBtn.addEventListener('click', () => {
@@ -5259,8 +5413,6 @@ container.setAttribute('data-darkreader-ignore', '');
     disableTabBtn.addEventListener('click', () => {
       setTabDisabledState(true);
     });
-
-    scannerBtn.addEventListener('click', toggleScanner);
 
     makeWidgetDraggable(container, dragHandle);
     makeWidgetDraggable(container, miniCube, () => {
@@ -5339,6 +5491,432 @@ container.setAttribute('data-darkreader-ignore', '');
     toast.dismissTimeout = setTimeout(() => {
       toast.classList.remove('lc-toast-show');
     }, 3000);
+  }
+
+  // Plantillas: una sola resolución de gestión para ambos modos.
+  const lcModes = { mode:'simple', rendered:'', entries:[] };
+  let lcOcrJob = null;
+  const lcOcrTypes = ['Serie', 'MAC', 'UA', 'equipo'];
+  const LC_OCR_MAX = 12 * 1024 * 1024;
+  function lcCurrentTicket() { return String(reduxSelectedTicketNum || getCurrentTicketNumber() || ''); }
+  function lcRefineTemplate(key, servicio, sub, context) {
+    const unavailable=/^(?:fuera de toa|no disponible|sin datos|desconocido|n\/a|[-—]+)$/.test(servicio);
+    if(key==='activacion'&&(!servicio||unavailable)) key=null;
+    if(!key&&!unavailable){
+      const kind=tplServiceKind(servicio);
+      key=({entrega_mesh:'mesh',accesorio:'mesh',baja_accesorio:'desactivacion_mesh'})[kind]||kind||null;
+      if(!key&&/\b(?:instalacion|activacion)\b/.test(servicio))key='activacion';
+      if(!key&&/\breenvio\b/.test(servicio))key='reenvio';
+    }
+    if(!key&&/\bregistro(?: de)? equipo\b/.test(sub+' '+servicio))key='registro';
+    if(key==='pext_ftth'||key==='pext_hfc'){
+      const detail=String(context||'').match(/^\s*(?:Detalle|Tipo de derivaci[oó]n)[ \t]*:[ \t]*([^\r\n]+)/im);
+      const choice=shyNorm(detail?.[1]||servicio);
+      if(/sin servicio/.test(choice))return key+'_sin';
+      if(key==='pext_ftth'&&/niveles fuera de rango/.test(choice))return 'pext_ftth_niveles';
+      if(key==='pext_hfc'&&/intermitencia/.test(choice))return 'pext_hfc_inter';
+      if(key==='pext_hfc'&&/catv|mala senal/.test(choice))return 'pext_hfc_catv';
+    }
+    return key;
+  }
+  function tplResolvedKey(f) {
+    if(!f)return null;
+    const detected=tplDetect(f.ticketnum);
+    if(Object.hasOwn(TPL_DEFAULTS,detected||''))return detected;
+    if(detected==='pext_ftth'||detected==='pext_hfc'||detected==='pext_?'){
+      const list=tplPextOptions(detected)||[...TPL_PEXT.ftth,...TPL_PEXT.hfc];
+      return list.find(x=>x.key===f.pextType)?.key||null;
+    }
+    return TPL_DEFS.find(x=>x.key===f.lcLocalTemplate&&(!detected||detected!=='cintillo_?'||x.key.startsWith('cintillo_')))?.key||null;
+  }
+  function lcCanEditFields(f) {
+    return Boolean(f && !isDisabledInThisTab && f.motivo !== 'irrelevante' && !['closed','closing'].includes(f.state));
+  }
+  function lcShowStatus(id,message){
+    const el=document.getElementById(id);if(el)el.textContent=message;
+  }
+  function lcStopOcr(job = lcOcrJob) {
+    if (!job || job !== lcOcrJob) return;
+    lcOcrJob = null;
+    job.watch.abort();
+    job.root.classList.remove('lc-ocr-selecting');
+    job.highlight?.classList.remove('lc-ocr-photo-highlight');
+    job.button?.setAttribute('aria-pressed', 'false');
+    clearInterval(job.ticketWatch);
+  }
+
+  function lcOcrCurrent(job) {
+    if (lcOcrJob !== job || job.ticket !== lcCurrentTicket() ||
+        !job.input.isConnected || job.input.offsetParent === null || job.input.value !== job.startValue) return false;
+    return lcCanEditFields(shyEnsureForm(job.ticket));
+  }
+
+  function lcOcrPhotoAt(event, root) {
+    if (!root?.isConnected || !root.contains(event.target)) return null;
+    const points = document.elementsFromPoint(event.clientX, event.clientY);
+    for (const img of points) {
+      if (img.tagName !== 'IMG' || !root.contains(img) || isElementInOurOverlay(img) ||
+          img.closest('.MuiAvatar-root, [class*="avatar" i]')) continue;
+      const rect = img.getBoundingClientRect();
+      if (rect.width < 45 || rect.height < 45) continue;
+      const src = img.currentSrc || img.src;
+      if (!src) continue;
+      try {
+        if (!/avatar|emoji|logo|profile|favicon|\.svg(?:[?#]|$)/i.test(new URL(src, location.href).pathname.slice(0, 250))) return img;
+      } catch { /* Ignorar recursos que no son fotos navegables. */ }
+    }
+    return null;
+  }
+
+  async function lcOcrPhotoBlob(img, signal) {
+    const source = new URL(img.currentSrc || img.src, location.href);
+    const allowed = /^(?:image\/(?:jpeg|png|webp|bmp|gif|avif)|application\/octet-stream)$/i;
+    if (!['https:', 'blob:', 'data:'].includes(source.protocol) &&
+        !(source.protocol === 'http:' && source.origin === location.origin && chrome.runtime.id === 'lucario-sim-local')) return null;
+    // Priorizar los bytes originales de la foto seleccionada cuando ya son accesibles desde el chat.
+    if (source.protocol === 'blob:' || source.protocol === 'data:' || source.origin === location.origin) {
+      try {
+        const response = await fetch(source.href, { signal, credentials: 'same-origin' });
+        const size = Number(response.headers.get('Content-Length'));
+        if (response.ok && size <= LC_OCR_MAX) {
+          const blob = await response.blob();
+          if (blob.size && blob.size <= LC_OCR_MAX && allowed.test(blob.type)) return blob;
+        }
+      } catch { /* Si el origen deniega la lectura, probar el medio ya visible. */ }
+    }
+    if (signal.aborted) return null;
+    try {
+      if (img.complete && img.naturalWidth && img.naturalHeight) {
+        const canvas = document.createElement('canvas');
+        const scale = Math.min(1, 3200 / Math.max(img.naturalWidth, img.naturalHeight));
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.96));
+        if (blob?.size && blob.size <= LC_OCR_MAX) return blob;
+      }
+    } catch { /* Las imágenes sin CORS requieren la ruta de lectura autorizada. */ }
+    if (signal.aborted) return null;
+    if (source.protocol !== 'https:' || chrome.runtime.id === 'lucario-sim-local') return null;
+    try {
+      const result = await chrome.runtime.sendMessage({ action: 'lcReadOcrPhoto', url: source.href });
+      if (signal.aborted || !result?.ok || !allowed.test(result.mime) || typeof result.base64 !== 'string' ||
+          result.base64.length > Math.ceil(LC_OCR_MAX / 3) * 4) return null;
+      const decoded = atob(result.base64);
+      return new Blob([Uint8Array.from(decoded, c => c.charCodeAt(0))], { type: result.mime });
+    } catch { return null; }
+  }
+
+  async function lcOcrEncode(blob) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    if (!bytes.length || bytes.length > LC_OCR_MAX) return '';
+    const parts = [];
+    for (let i = 0; i < bytes.length; i += 8192) parts.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
+    return btoa(parts.join(''));
+  }
+
+  function lcApplySilentOcr(job, result) {
+    if (!lcOcrCurrent(job) || !result?.ok) return;
+    const { kind, value } = result;
+    if (!['Serie', 'MAC', 'UA'].includes(kind) || (job.kind !== 'equipo' && job.kind !== kind) ||
+        (kind === 'UA' && job.kind !== 'UA') || typeof value !== 'string' || !/^[A-Z0-9:-]{7,24}$/.test(value)) return;
+    const id = authIdentifier(value);
+    const chosen = kind === 'MAC' ? formattedCableMac(id) : id;
+    if (!chosen || (kind === 'UA' && !/^\d{7,18}$/.test(chosen))) return;
+    job.input.value = chosen;
+    job.input.dispatchEvent(new Event('input', { bubbles: true }));
+    if (kind === 'Serie' && job.ua?.isConnected && !job.ua.hidden && !job.ua.value && /^\d{7,18}$/.test(result.ua || '')) {
+      job.ua.value = String(result.ua);
+      job.ua.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }
+
+  function lcOpenOcr(input, kind, ua, button) {
+    const toggleOff = lcOcrJob?.button === button;
+    lcStopOcr();
+    const ticket = lcCurrentTicket();
+    if (toggleOff || !ticket || !input?.isConnected || !lcOcrTypes.includes(kind)) return;
+    if (chrome.runtime.id === 'lucario-sim-local' && !['localhost','127.0.0.1','[::1]'].includes(location.hostname)) return;
+    const root = findChatMessagesScrollContainer();
+    if (!root) return;
+    const job = { ticket, input, kind, ua, button, root, startValue: input.value,
+      watch: new AbortController(), selecting: true };
+    lcOcrJob = job;
+    const { signal } = job.watch;
+    root.classList.add('lc-ocr-selecting');
+    button?.setAttribute('aria-pressed', 'true');
+    job.ticketWatch = setInterval(() => { if (!lcOcrCurrent(job)) lcStopOcr(job); }, 350);
+    document.addEventListener('pointermove', event => {
+      if (!job.selecting) return;
+      const photo = lcOcrPhotoAt(event, root);
+      if (photo === job.highlight) return;
+      job.highlight?.classList.remove('lc-ocr-photo-highlight');
+      job.highlight = photo;
+      photo?.classList.add('lc-ocr-photo-highlight');
+    }, { capture: true, signal });
+    window.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      lcStopOcr(job);
+    }, { capture: true, signal });
+    // Capturar el clic real antes de que el visor nativo de Laraigo lo reciba.
+    window.addEventListener('click', async event => {
+      if (!job.selecting || !event.isTrusted) return;
+      const img = lcOcrPhotoAt(event, root);
+      if (!img) return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (!lcOcrCurrent(job)) { lcStopOcr(job); return; }
+      job.selecting = false;
+      root.classList.remove('lc-ocr-selecting');
+      job.highlight?.classList.remove('lc-ocr-photo-highlight');
+      try {
+        const photo = await lcOcrPhotoBlob(img, signal);
+        if (!photo || !lcOcrCurrent(job)) return;
+        const base64 = await lcOcrEncode(photo);
+        if (!base64 || !lcOcrCurrent(job)) return;
+        const result = await chrome.runtime.sendMessage({
+          action: 'lcScanChatPhoto', mime: photo.type, base64, kind: job.kind
+        });
+        lcApplySilentOcr(job, result);
+      } catch { /* Sin interferir con Laraigo ni escribir datos dudosos. */ }
+      finally { lcStopOcr(job); }
+    }, { capture: true, signal });
+  }
+
+  function lcPlanGroup(label) {
+    const m = String(label || '').trim().toUpperCase().match(/^EQUIPOS\s+(?:A\s+)?(RETIRAR|INSTALAR)$/);
+    return m ? m[1].toLowerCase() : '';
+  }
+  function lcPlanOmissions(f) {
+    const selected = Array.isArray(f.lcPlanOmitted) ? f.lcPlanOmitted : [];
+    return new Set(selected.filter(x=>x==='retirar'||x==='instalar'));
+  }
+  function lcPlanText(lines, entries, values, omit) {
+    const out=lines.slice();
+    const skip=new Set();
+    entries.forEach((e,i)=>{
+      if(e.optional && omit.has(e.optional)) {
+        skip.add(e.index);
+        if(e.index+1<lines.length && !lines[e.index+1].trim())skip.add(e.index+1);
+      } else if(values[i]) out[e.index]=e.label+':'+(e.equipment?'\n':' ')+values[i];
+    });
+    return out.filter((line,i)=>!skip.has(i)&&line.trim()).join('\n');
+  }
+  function lcAssistModeRender(f) {
+    const root=document.getElementById('lc-template-assist'); if(!root)return;
+    const visible=lcCanEditFields(f);root.hidden=!visible;
+    const host=document.getElementById('lc-template-fields');
+    if(!visible){lcModes.rendered='';host.replaceChildren();return;}
+    const auto=tplDetect(f.ticketnum);
+    const wrap=document.getElementById('lc-template-fallback-wrap'), pick=document.getElementById('lc-template-fallback');
+    const needs=!auto||auto==='cintillo_?';
+    wrap.hidden=!needs;
+    if(needs){const signature=auto||'any';if(pick.dataset.group!==signature){
+      pick.dataset.group=signature;pick.replaceChildren(new Option('Selecciona una gestión…',''));
+      for(const item of TPL_DEFS.filter(x=>auto!=='cintillo_?'||x.key.startsWith('cintillo_')))pick.add(new Option(item.label,item.key));
+    } if(document.activeElement!==pick)pick.value=f.lcLocalTemplate||'';}
+    if(!needs&&f.lcLocalTemplate){f.lcLocalTemplate=null;}
+    const mode=document.getElementById('lc-template-mode');
+    if(document.activeElement!==mode)mode.value=lcModes.mode;
+    const key=tplResolvedKey(f);
+    const fieldsOn=Boolean(key&&lcModes.mode==='fields');host.hidden=!fieldsOn;
+    const signature=String(f.ticketnum)+'|'+key+'|'+lcModes.mode;
+    if(lcModes.rendered===signature)return;
+    lcModes.rendered=signature;host.replaceChildren();lcModes.entries=[];
+    if(!fieldsOn)return;
+    const optionalGroups=new Map(), omitted=key==='plan'?lcPlanOmissions(f):new Set();
+    const restore=document.createElement('div');restore.className='lc-plan-restore';restore.hidden=true;
+    const activeForm=()=>lcCurrentTicket()===String(f.ticketnum)&&lcModes.rendered===signature&&lcCanEditFields(f);
+    function syncPlanGroups(){
+      for(const [name,g] of optionalGroups){g.group.hidden=omitted.has(name);g.add.hidden=!g.group.hidden;}
+      restore.hidden=![...optionalGroups.values()].some(g=>!g.add.hidden);
+    }
+    function togglePlanGroup(name,hide){
+      if(!activeForm()||key!=='plan'||!optionalGroups.has(name)) return;
+      if(hide)omitted.add(name);else omitted.delete(name);
+      f.lcPlanOmitted=[...omitted];f.updated=Date.now();shySave();syncPlanGroups();
+      lcRenderToaEquipment(lcToa.sot,lcToa.result,lcToa.busy);
+      const g=optionalGroups.get(name);
+      if(hide)g.add.focus();else g.group.querySelector('input')?.focus();
+    }
+    const base=tplBuild(key,f.ticketnum,tplGetName(),key.startsWith('pext_ftth_')||key==='mantto'?tplCollectText(f.ticketnum):'');
+    const lines=base.split('\n'); const localDraft=f.lcFieldDrafts?.[key]||{};
+    const catalog=lcModes.catalog;
+    lines.forEach((line,index)=>{
+      const parts=line.match(/^([^:]{2,45}):\s*(.*)$/);
+      if(!parts||/^(?:N\. TICKET|TICKET|REALIZADO POR|ESTADO|CONFORMIDAD)$/i.test(parts[1]))return;
+      const label=parts[1], equipment=/^EQUIPOS?\b/i.test(label);
+      if(equipment&&catalog){
+        const group=document.createElement('fieldset');group.className='lc-tpl-equipment-group';
+        const legend=document.createElement('legend');legend.textContent=label;group.append(legend);
+        const optional=key==='plan'?lcPlanGroup(label):'';
+        if(optional){
+          group.id='lc-plan-group-'+optional;
+          const hide=document.createElement('button');hide.type='button';hide.className='lc-plan-hide';hide.textContent='Quitar sección';
+          hide.setAttribute('aria-label','Quitar equipos a '+optional);
+          hide.onclick=()=>togglePlanGroup(optional,true);group.append(hide);
+          const add=document.createElement('button');add.type='button';add.className='lc-plan-add';add.textContent='+ Equipos a '+optional;
+          add.setAttribute('aria-controls',group.id);add.onclick=()=>togglePlanGroup(optional,false);
+          restore.append(add);optionalGroups.set(optional,{group,add});
+        }
+        const box=document.createElement('div');box.id='lc-tpl-gear-'+index+(/retirar/i.test(label)?'-remove':'');
+        box.dataset.addLabel=/retirar/i.test(label)?'+ Agregar retiro':/instalar/i.test(label)?'+ Agregar instalación':'+ Agregar equipo';group.append(box);host.append(group);
+        const list=authEquipmentList(box,catalog,true);list.reset();
+        const rows=()=>[...box.querySelectorAll('.lc-auth-equipment-row')];
+        const history=Array.isArray(localDraft[index])?localDraft[index]:[];
+        for(let j=1;j<history.length;j++)box.querySelector('.lc-auth-equipment-add').click();
+        history.forEach((v,i)=>{
+          const row=rows()[i];if(!row)return;
+          const [sn,ua,type,model]=row.children;
+          sn.value=v[0];type.value=v[2];type.dispatchEvent(new Event('change'));ua.value=v[1];
+          const repeat=type.value==='REPETIDOR';
+          if(!repeat||!authRepeaterModel(sn.value,type.value)){
+            const saved=repeat?authShortRepeaterName(v[3]):v[3];
+            if(saved&&[...model.options].some(o=>o.value===saved))model.value=saved;
+          }
+        });
+        const state=()=>rows().map(row=>[...row.children].slice(0,4).map(el=>el.value));
+        const prepare=(types)=>{
+          if(!activeForm()||group.hidden||lcToaRowsOccupied({state}))return;
+          for(let j=1;j<types.length;j++)box.querySelector('.lc-auth-equipment-add').click();
+          const r=rows();
+          types.forEach((type,i)=>{
+            const sel=r[i]?.children[2];
+            if(sel&&type&&[...sel.options].some(o=>o.value===type)){sel.value=type;sel.dispatchEvent(new Event('change',{bubbles:true}));}
+          });
+          persist();
+        };
+        lcModes.entries.push({index,label,equipment:true,optional,state,group,prepare,get:()=>list.read(true),validate:()=>list.read()});
+        return;
+      }
+      const row=document.createElement('div');row.className='lc-template-field';
+      const title=document.createElement('label');const field=document.createElement('input');field.className='lc-auth-input';field.id='lc-fill-'+index;field.autocomplete='off';field.value=typeof localDraft[index]==='string'?localDraft[index]:parts[2];
+      title.htmlFor=field.id;title.textContent=label;row.append(title,field);host.append(row);
+      if(/SERIE|MAC|\bONT\b|\bUA\b/i.test(label)){
+        const scan=document.createElement('button');scan.type='button';scan.className='lc-template-ocr';scan.textContent='🎯 Escanear equipo';scan.setAttribute('aria-pressed','false');scan.title='Selecciona una foto del chat (Esc para cancelar)';
+        scan.onclick=()=>lcOpenOcr(field,/mac/i.test(label)?'MAC':/\bua\b/i.test(label)?'UA':'Serie',null,scan);row.append(scan);
+      }
+      lcModes.entries.push({index,label,state:()=>field.value,get:()=>/\b(?:REPETIDOR|MESH)\b/i.test(label) ? lcRepeaterFieldText(field.value) : field.value.trim()});
+    });
+    const persist=()=>{
+      if(lcCurrentTicket()!==String(f.ticketnum)||lcModes.rendered!==signature)return;
+      f.lcFieldDrafts||={}; f.lcFieldDrafts[key]=Object.fromEntries(lcModes.entries.map(e=>[e.index,e.state()]));
+    };
+    const persistAndUpdate=()=>{persist();lcRenderToaEquipment(lcToa.sot,lcToa.result,lcToa.busy);};
+    host.oninput=persistAndUpdate;host.onchange=persistAndUpdate;host.onclick=()=>queueMicrotask(persistAndUpdate);
+    for(const ev of ['keydown','keyup','keypress'])host['on'+ev]=e=>e.stopPropagation();
+    if(optionalGroups.size){host.append(restore);syncPlanGroups();}
+    const apply=document.createElement('button');apply.type='button';apply.className='shy-btn lc-tpl-apply';apply.textContent='Aplicar campos a la plantilla';
+    apply.onclick=()=>{
+      if(lcCurrentTicket()!==String(f.ticketnum)||!lcCanEditFields(f)||tplResolvedKey(f)!==key)return;
+      const values=[];
+      for(const e of lcModes.entries){
+        if(e.optional&&omitted.has(e.optional)){values.push('');continue;}
+        const v=e.equipment&&e.state().some(r=>r.some(Boolean))?e.validate():e.get();
+        if(e.equipment&&e.state().some(r=>r.some(Boolean))&&!v)return;
+        values.push(v);
+      }
+      if(f.obsEdited&&String(f.obs||'').trim()&&!window.confirm('¿Reemplazar el texto editado por esta plantilla?'))return;
+      const obs=document.getElementById('shy-obs');obs.value=lcPlanText(lines,lcModes.entries,values,omitted);obs.dispatchEvent(new Event('input',{bubbles:true}));
+      showToast('Plantilla completada. No se ha enviado.', 'info');
+    };host.append(apply);
+  }
+  function lcInitTools() {
+    const id=(x)=>document.getElementById(x);
+    const locate=()=>{const key=lcCurrentTicket();return key?shyEnsureForm(key):null;};
+    id('lc-template-mode').onchange=e=>{lcModes.mode=e.target.value==='fields'?'fields':'simple';shyRender();};
+    id('lc-toa-equipment-prepare').onclick=lcPrepareFromToa;
+    id('lc-template-fallback').onchange=e=>{
+      const f=locate();if(!lcCanEditFields(f))return;
+      const auto=tplDetect(f.ticketnum);if(auto&&auto!=='cintillo_?')return;
+      const old=f.lcLocalTemplate||'';
+      if(f.obsEdited&&String(f.obs||'').trim()&&!window.confirm('¿Cambiar la gestión y reemplazar el texto editado?')){e.target.value=old;return;}
+      if(e.target.value){f.obsEdited=false;f.obsAuto=true;}
+      else if(f.obsAuto&&!f.obsEdited){f.obs='';f.obsDirty=true;shySaveDraft(f);}
+      f.lcLocalTemplate=e.target.value||null;f.updated=Date.now();shySave();shyRender();
+    };
+    const panel=id('lc-sac-panel'), toggle=id('lc-sac-toggle'), serial=id('lc-sac-serial'), filter=id('lc-sac-filter'), submit=id('lc-sac-search');
+    let rows=[], sequence=0, position=null, drag=null;
+    const sacStatus=(message,state='idle')=>{panel.dataset.status=state;lcShowStatus('lc-sac-status',message);};
+    const place=(x,y)=>{
+      const maxX=Math.max(4,innerWidth-panel.offsetWidth-4),maxY=Math.max(4,innerHeight-panel.offsetHeight-4);
+      position={x:Math.min(maxX,Math.max(4,x)),y:Math.min(maxY,Math.max(4,y))};
+      panel.style.left=position.x+'px';panel.style.top=position.y+'px';
+    };
+    const reclamp=()=>{if(position&&panel.matches(':popover-open')&&!drag)place(position.x,position.y);};
+    const handle=id('lc-sac-handle');
+    handle.onpointerdown=e=>{
+      if(e.button!==0||!e.isPrimary||e.target.closest('button')||!position)return;
+      drag={id:e.pointerId,dx:e.clientX-position.x,dy:e.clientY-position.y};handle.setPointerCapture(e.pointerId);
+    };
+    handle.onpointermove=e=>{if(drag?.id===e.pointerId)place(e.clientX-drag.dx,e.clientY-drag.dy);};
+    handle.onlostpointercapture=()=>{drag=null;reclamp();};
+    handle.onpointercancel=()=>{drag=null;reclamp();};
+    window.addEventListener('resize',reclamp,{passive:true});
+    if(typeof ResizeObserver!=='undefined')new ResizeObserver(reclamp).observe(panel);
+    const close=()=>{++sequence;drag=null;panel.hidePopover();toggle.setAttribute('aria-expanded','false');serial.value='';filter.value='';rows=[];paint();submit.disabled=false;sacStatus('Introduce una serie ONT.');toggle.focus();};
+    const paint=()=>{
+      const body=id('lc-sac-body'), q=shyNorm(filter.value);body.replaceChildren();
+      for(const r of rows.filter(x=>shyNorm([x.date,x.action,x.status].join(' ')).includes(q))){
+        const tr=body.insertRow();
+        const action=tr.insertCell();
+        const entry=document.createElement('span');
+        entry.className='lc-sac-action';
+        action.append(entry);
+        const status=String(r.status||'').trim();
+        const key=shyNorm(status);
+        let color,label;
+        if(/^(?:failed|failure|error|fallido|fallida|rechazado|rechazada)$/.test(key)){
+          color='red';label='Fallido';
+        }else if(/^(?:success|successful|exito|exitoso|exitosa|completado|completada|correcto|correcta)$/.test(key)){
+          color='green';label='Exitoso';
+        }
+        if(color){
+          const light=document.createElement('img');
+          const path='assets/status-light-'+color+'16.png';
+          light.src=getAssetUrl(path)||path;
+          light.className='lc-sac-state-light';
+          light.width=16;
+          light.height=16;
+          light.alt=label;
+          entry.append(light);
+        }else{
+          const badge=document.createElement('span');
+          badge.className='lc-sac-badge';
+          badge.textContent=status||'—';
+          entry.append(badge);
+        }
+        const name=document.createElement('span');
+        name.className='lc-sac-action-text';
+        name.textContent=r.action||'—';
+        entry.append(name);
+        tr.insertCell().textContent=r.date||'—';
+      }
+      id('lc-sac-table').hidden=!body.rows.length;
+      id('lc-sac-filter-wrap').hidden=!rows.length;
+      return body.rows.length;
+    };
+    toggle.onclick=()=>{
+      if(panel.matches(':popover-open')){close();return;}
+      if(isDisabledInThisTab)return;
+      panel.showPopover();
+      const a=(toggle.closest('.lc-tool-row') || toggle).getBoundingClientRect();
+      place(position?.x??a.left-panel.offsetWidth-8,position?.y??a.top);
+      toggle.setAttribute('aria-expanded','true');serial.focus();
+    };
+    id('lc-sac-close').onclick=close;panel.onkeydown=e=>{e.stopPropagation();if(e.key==='Escape'){e.preventDefault();close();}};
+    filter.oninput=()=>{const n=paint();if(rows.length)sacStatus(n?n+' de '+rows.length+' registros':'Ningún registro coincide con el filtro.',n?'ready':'empty');};
+    panel.onsubmit=async e=>{
+      e.preventDefault();if(submit.disabled||isDisabledInThisTab)return;
+      const value=authIdentifier(serial.value);
+      rows=[];filter.value='';paint();
+      if(!/^(?:[A-Z][A-Z0-9]{9,19}|(?:48575443|5A544547)[A-F0-9]{6,12})$/.test(value)||/^[A-F0-9]{12}$/.test(value)){sacStatus('Ingresa una serie ONT válida, no una MAC.','error');return;}
+      serial.value=value;submit.disabled=true;const q=++sequence;sacStatus('Consultando historial…','loading');
+      const response=await chrome.runtime.sendMessage({action:'lcSacLookup',serial:value}).catch(()=>null);
+      if(q!==sequence)return;submit.disabled=false;
+      if(!response?.ok){sacStatus(({no_tab:'Abre SAC e inicia sesión en otra pestaña de Edge.',auth:'La sesión de SAC no está activa.',unexpected:'No encontré una tabla de historial reconocible en SAC.'})[response?.status]||'No se pudo consultar SAC en esta sesión.','error');return;}
+      rows=Array.isArray(response.rows)?response.rows:[];paint();sacStatus(rows.length?rows.length+' registros · hasta 25 resultados':'Sin registros para esa serie.',rows.length?'ready':'empty');
+    };
   }
 
   initUI();

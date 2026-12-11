@@ -1,3 +1,4 @@
+importScripts("sac-bridge.js");
 // Background Service Worker:
 // 1. Descarga de imágenes sin bloqueo CORS para análisis en Canvas
 // 2. Notificaciones nativas de Windows (1 sola vez por Ticket) con enfoque de ventana al hacer clic

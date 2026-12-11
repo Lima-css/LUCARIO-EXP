@@ -29,8 +29,20 @@
   }
   window.chrome = {
     runtime: {
+      id: "lucario-sim-local",
       getURL: function (p) { return p; },
       sendMessage: function (m, cb) {
+        if (m?.action === 'lcSacLookup' || m?.action === 'lcScanChatPhoto') {
+          const result = window.lucarioSimRuntime.request(m);
+          if (cb) result.then(cb);
+          return result;
+        }
+        if (m?.action === 'fetchImageAsDataUrl') {
+          const result = window.lucarioSimRuntime.image(m.url);
+          if(cb) result.then(cb);
+          return result;
+        }
+
         if (m && m.action === 'lcToaLookup') {
           var result = simToaResult(m.sot);
           log('TOA FICTICIO · Consulta SOT ' + m.sot + ' → ' + (result.status === 'found' ? (result.activityStatus + ' / ' + result.workType) : result.status), 'ok');
@@ -41,20 +53,28 @@
         else if (m && m.action === 'notifyNewTicket') log('🔔 Nuevo ticket #' + m.ticketNum, 'warn');
         if (cb) cb({ ok: true });
       },
-      onMessage: { addListener: function () {} }
+      onMessage: { addListener: window.lucarioSimRuntime.subscribe, removeListener: window.lucarioSimRuntime.unsubscribe }
     },
     storage: { local: { get: function (k, cb) { cb && cb({}); }, set: function () {} }, onChanged: { addListener: function () {} } }
   };
 
   // Motor TOA ficticio para probar sin sesiones ni peticiones reales.
-  var simToaOptions = {status:'started',kind:'normal',workType:'FTTH - INSTALACIÓN',subType:'INSTALACION DE SERVICIO',pending:false};
+  var simToaOptions = {status:'started',kind:'normal',workType:'FTTH - INSTALACIÓN',subType:'INSTALACION DE SERVICIO',pending:false,equipment:'example'};
+  function toaShowsInstallEquipment(value) {
+    const label=String(value??'').split(/\r?\n/,1)[0].normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().trim();
+    return /^(?:(?:FTTH|HFC|DTH|LTE|COBRE)\b[\s:–—/-]*)?(?:PV\b[\s:–—/-]*)?(?:INSTALACION(?:ES)?|MIGRACION(?:ES)?)\b/.test(label);
+  }
   function simToaResult(sot) {
     if (simToaOptions.status === 'not_found' || simToaOptions.status === 'needs_calibration' || simToaOptions.status === 'no_tab' || simToaOptions.status === 'auth') return {status:simToaOptions.status,sot:String(sot)};
     var name = String(simToaOptions.workType || '').trim() || 'FTTH - INSTALACIÓN';
     var extra = String(simToaOptions.subType || '').trim();
+    var equipmentEligible=simToaOptions.kind!=='fuera'&&toaShowsInstallEquipment(name);
     return {status:'found',sot:String(sot),kind:simToaOptions.kind,activityStatus:simToaOptions.status,
       workType:simToaOptions.kind === 'fuera' ? name : name + (/\b(?:mantenimiento|mantto|manto)\b/i.test(name) && extra && !simToaOptions.pending ? '\n' + extra : ''),
-      pendingDetail:simToaOptions.pending, count:1};
+      pendingDetail:simToaOptions.pending, count:1,equipmentEligible:equipmentEligible,
+      equipment:!equipmentEligible?{status:'not_applicable'}:simToaOptions.equipment==='example'?{
+        status:'available',counts:{routers:1,decos:2,repetidores:1},items:[{group:'routers',type:'ONT',qty:1},{group:'decos',type:'DECO IPTV',qty:2},{group:'repetidores',type:'REPETIDOR',qty:1}]
+      }:simToaOptions.equipment==='empty'?{status:'available',counts:{routers:0,decos:0,repetidores:0},items:[]}:{status:'unavailable'}};
   }
   // 3) Plantillas del DOM real de Laraigo
   var IMG = ['BSP_Wa3a_Y0RsBFr3.jpg', 'BSP_LQLj_NcUsR4XE.jpg', 'BSP_ROsX_iNB5k5Bc.jpg', 'BSP_3OUP_Mhr8XBaA.jpg', 'BSP_ZKwE_lD35Sect.jpg'];
@@ -144,7 +164,8 @@
     ['Cintillos HFC', '[1054] HFC/SIAC - CONSULTA DE CINTILLOS', 'Consulta de Cintillos'],
     ['Mantenimiento', '[1054] FTTH/SIAC - MANTENIMIENTO', 'Generación de Mantto'],
     ['PEXT FTTH', '[1054] FTTH/SIAC - SIN SERVICIO', 'Derivación a PEXT'],
-    ['PEXT HFC', '[1054] HFC/SIAC - SIN SERVICIO', 'Derivación a PEXT']
+    ['PEXT HFC', '[1054] HFC/SIAC - SIN SERVICIO', 'Derivación a PEXT'],
+    ['Fuera de TOA · sin gestión', 'Fuera de TOA', 'Por identificar']
   ];
 
 
@@ -380,6 +401,11 @@
   <label for="sim-reply-text">Mensaje del técnico</label>
   <textarea id="sim-reply-text">Sí, tengo una consulta adicional.</textarea>
   <div class="sim-grid"><button id="sim-tech-msg">💬 Técnico responde</button><button id="sim-tech-photo">▧ Envía imagen</button><button id="sim-tech-video">▣ Envía video</button><button id="sim-tech-evidence">▤ Evidencia en texto</button></div>
+  <details id="sim-ocr-fixtures">
+    <summary>Fotos para escanear · 7 casos</summary>
+    <p class="sim-note">Abre un ticket de prueba. Pulsa una foto para simular que el técnico la adjuntó al chat. Luego usa Escanear equipo y selecciona la foto dentro del chat.</p>
+    <div class="sim-photo-grid" id="sim-ocr-photos"></div>
+  </details>
   <button id="sim-template-image">▧ Enviar plantilla + imagen (asesor)</button>
   <h4>3. Mensajes y cierre</h4>
   <div class="sim-grid"><button id="sim-template">Enviar plantilla de ejemplo</button><button id="sim-question">Enviar aviso 3 min</button><button id="sim-question-short">Aviso 3 min corto</button><button id="sim-irrelevant">Marcar IRRELEVANTE</button><button id="sim-complete">Marcar COMPLETADO</button><button id="sim-close">Pulsar Cerrar ya</button></div>
@@ -396,6 +422,7 @@
   <label for="sim-toa-kind">Categoría de actividad</label><select id="sim-toa-kind"><option value="normal">Dentro de TOA</option><option value="fuera">Fuera de TOA</option></select>
   <label for="sim-toa-work">Tipo / servicio</label><input id="sim-toa-work" value="FTTH - INSTALACIÓN">
   <label for="sim-toa-sub">Subtipo (solo mantenimiento dentro de TOA)</label><input id="sim-toa-sub" value="INSTALACION DE SERVICIO">
+  <label for="sim-toa-equipment">Equipos a instalar · datos ficticios</label><select id="sim-toa-equipment"><option value="example">1 ONT, 2 decos, 1 repetidor</option><option value="empty">Tabla sin equipos</option><option value="unknown">Tabla no disponible</option></select>
   <div class="sim-inline"><input id="sim-toa-pending" type="checkbox"><label for="sim-toa-pending">Detalle pendiente de lectura</label></div>
   <button id="sim-toa-search" class="sim-primary">Buscar SOT del ticket en TOA (simulado)</button>
   <div id="sim-toa-result" class="sim-status" aria-live="polite">Resultado pendiente.</div>
@@ -406,6 +433,25 @@
   TEST_CASES.forEach(function (c, i) { var o = document.createElement('option'); o.value = String(i); o.textContent = c[0] + ' · Submotivo: ' + c[2] + ' · Servicio: ' + c[1]; caseSelect.appendChild(o); });
   var getCase = function () { return TEST_CASES[Number(caseSelect.value) || 0]; };
   var need = function () { if (!current) { log('Primero abre o crea un ticket', 'warn'); return false; } return true; };
+  const ocrPhotoSamples = [["deco-sei800amx", "Deco SEI800AMX", "SN del deco, no STB MAC"], ["ont-huawei-hg8145x6-13", "ONT Huawei HG8145X6-13", "SN de la ONT, no MAC ni PROD ID"], ["deco-zte-b866v2-h", "Deco ZTE B866V2-H", "Número de serie del deco, no Packing SN ni ETH MAC"], ["ont-huawei-k562e-10", "Huawei K562e-10", "SN de la etiqueta, no MAC"], ["repetidor-zte-h3601p", "Repetidor ZTE H3601P", "D-SN de la caja, no MAC ni EN"], ["ont-huawei-k562e-10-girado", "Huawei K562e-10 · foto girada", "SN con la foto de lado; caso difícil"], ["emta-castlenet-infinity-601", "EMTA CastleNet Infinity 601", "CM MAC (Node ID), no EMTA MAC ni WAN MAC"]];
+  const ocrPhotoList = $('#sim-ocr-photos');
+  ocrPhotoSamples.forEach(([file, name, expected]) => {
+    const path = 'samples/ocr-chat/' + file + '.jpg';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'sim-photo-item';
+    const preview = document.createElement('img');
+    preview.src = path;
+    preview.loading = 'lazy';
+    preview.alt = '';
+    const label = document.createElement('strong');
+    label.textContent = name;
+    const hint = document.createElement('span');
+    hint.textContent = expected;
+    button.append(preview, label, hint);
+    button.onclick = () => technician('image', path);
+    ocrPhotoList.append(button);
+  });
   var say = function (txt, tag) { if (!need()) return; add(current.conversationid, 'ASESOR', 'text', txt); delivered(current.conversationid); log(tag + ' #' + current.ticketnum, 'warn'); };
   var technician = function (typ, text) { if (!need()) return; var number = current.ticketnum; add(current.conversationid, null, typ, text); log('Técnico #' + number + ': ' + (typ === 'text' ? text.slice(0, 85) : '[' + typ + ']'), 'warn'); };
   function formatFor(t, c) {
@@ -471,8 +517,9 @@
     simToaOptions.workType = $('#sim-toa-work').value;
     simToaOptions.subType = $('#sim-toa-sub').value;
     simToaOptions.pending = $('#sim-toa-pending').checked;
+    simToaOptions.equipment = $('#sim-toa-equipment').value;
   }
-  ['sim-toa-status','sim-toa-kind','sim-toa-work','sim-toa-sub','sim-toa-pending'].forEach(function(id){
+  ['sim-toa-status','sim-toa-kind','sim-toa-work','sim-toa-sub','sim-toa-pending','sim-toa-equipment'].forEach(function(id){
     $('#'+id).addEventListener('change', refreshToaOptions);
   });
   $('#sim-toa-search').onclick = function () {
@@ -500,3 +547,4 @@
   }, 800);
   window.__sim = { tickets: tickets, add: add, advance: advance, createTicket: function (caseIndex) { caseSelect.value = String(caseIndex); $('#sim-create').click(); }, selectedTicket: function () { return current; } };
 })();
+
