@@ -5662,6 +5662,12 @@ container.setAttribute('data-darkreader-ignore', '');
     if (!chosen || (kind === 'UA' && !/^\d{7,18}$/.test(chosen))) return false;
     job.input.value = chosen;
     job.input.dispatchEvent(new Event('input', { bubbles: true }));
+    const row = job.input.closest('.lc-auth-equipment-row');
+    if (row) {
+      const selects = row.querySelectorAll('select');
+      job.detectedType = selects[0]?.value || '';
+      job.detectedModel = selects[1]?.value && selects[1].value !== 'SIN IDENTIFICAR' ? selects[1].value : '';
+    }
     if (kind === 'Serie' && job.ua?.isConnected && !job.ua.hidden && !job.ua.value && /^\d{7,18}$/.test(result.ua || '')) {
       job.ua.value = String(result.ua);
       job.ua.dispatchEvent(new Event('input', { bubbles: true }));
@@ -5715,7 +5721,10 @@ container.setAttribute('data-darkreader-ignore', '');
         const result = await chrome.runtime.sendMessage({
           action: 'lcScanChatPhoto', mime: photo.type, base64, kind: job.kind
         });
-        if (lcApplySilentOcr(job,result)) showToast('Escaneo de Lucario aplicado. Revisa el tipo y modelo del equipo.', 'info');
+        if (lcApplySilentOcr(job,result)) {
+          const equipment = job.detectedType ? ` · ${job.detectedType}${job.detectedModel ? `: ${job.detectedModel}` : ''}` : '';
+          showToast(`Escaneo aplicado${equipment}. Revisa el resultado.`, 'info');
+        }
         else showToast('No pude leer una MAC/serie clara en esa etiqueta. Intenta con la foto del equipo girada para que el texto quede derecho y con la etiqueta completa.', 'warning');
       } catch { showToast('No se pudo leer esa imagen. Intenta seleccionar la foto otra vez.', 'warning'); }
       finally { lcStopOcr(job); }
