@@ -5276,9 +5276,8 @@ container.setAttribute('data-darkreader-ignore', '');
             <div class="lc-sac-note"><span>Solo consulta</span> No modifica la plantilla.</div>
             <p class="lc-sac-open-tip">Deja SAC abierto en otra pestaña o ventana de Edge.</p>
             <label for="lc-sac-serial">Serie de ONT</label>
-            <div class="lc-sac-search-row"><input id="lc-sac-serial" class="lc-auth-input" placeholder="Escribe o pega la serie" autocomplete="off" spellcheck="false" maxlength="35">
-              <button type="submit" id="lc-sac-search">Consultar</button>
-            </div>
+            <input id="lc-sac-serial" class="lc-auth-input" placeholder="Escribe o pega la serie" autocomplete="off" spellcheck="false" maxlength="35" aria-describedby="lc-sac-status">
+            <div class="lc-sac-search-actions"><button type="submit" id="lc-sac-search">Consultar</button><button type="button" id="lc-sac-clear">Limpiar</button></div>
             <div id="lc-sac-filter-wrap" hidden><label for="lc-sac-filter">Filtrar historial</label><input id="lc-sac-filter" class="lc-auth-input" type="search" placeholder="Acción, fecha o estado" autocomplete="off"></div>
             <p id="lc-sac-status" role="status">Introduce una serie ONT.</p>
             <div class="lc-sac-scroll"><table id="lc-sac-table" hidden><thead><tr><th scope="col">Acción</th><th scope="col">Fecha</th></tr></thead><tbody id="lc-sac-body"></tbody></table></div>
@@ -6046,7 +6045,7 @@ container.setAttribute('data-darkreader-ignore', '');
       f.lcLocalTemplate=e.target.value||null;f.updated=Date.now();
       tplAutoFill(f);shySave();shyRender();
     };
-    const panel=id('lc-sac-panel'), toggle=id('lc-sac-toggle'), serial=id('lc-sac-serial'), filter=id('lc-sac-filter'), submit=id('lc-sac-search');
+    const panel=id('lc-sac-panel'), toggle=id('lc-sac-toggle'), serial=id('lc-sac-serial'), filter=id('lc-sac-filter'), submit=id('lc-sac-search'), clearButton=id('lc-sac-clear');
     let rows=[], sequence=0, position=null, drag=null;
     const sacStatus=(message,state='idle')=>{panel.dataset.status=state;lcShowStatus('lc-sac-status',message);};
     const place=(x,y)=>{
@@ -6065,6 +6064,8 @@ container.setAttribute('data-darkreader-ignore', '');
     handle.onpointercancel=()=>{drag=null;reclamp();};
     window.addEventListener('resize',reclamp,{passive:true});
     if(typeof ResizeObserver!=='undefined')new ResizeObserver(reclamp).observe(panel);
+    const normalizeSacSerial=raw=>authIdentifier(String(raw||'').replace(/^(?:SN|S\s*\/\s*N|SERIE)\s*[:#=.-]?\s*/i,'')).replace(/[^A-Z0-9]/g,'').slice(0,16);
+    serial.oninput=()=>{const value=normalizeSacSerial(serial.value);if(serial.value!==value)serial.value=value;};
     const close=()=>{++sequence;drag=null;panel.hidePopover();toggle.setAttribute('aria-expanded','false');serial.value='';filter.value='';rows=[];paint();submit.disabled=false;sacStatus('Introduce una serie ONT.');toggle.focus();};
     const paint=()=>{
       const body=id('lc-sac-body'), q=shyNorm(filter.value);body.replaceChildren();
@@ -6107,6 +6108,7 @@ container.setAttribute('data-darkreader-ignore', '');
       id('lc-sac-filter-wrap').hidden=!rows.length;
       return body.rows.length;
     };
+    clearButton.onclick=()=>{++sequence;serial.value='';filter.value='';rows=[];paint();submit.disabled=false;sacStatus('Introduce una serie ONT.');serial.focus();};
     toggle.onclick=()=>{
       if(panel.matches(':popover-open')){close();return;}
       if(isDisabledInThisTab)return;
@@ -6119,9 +6121,9 @@ container.setAttribute('data-darkreader-ignore', '');
     filter.oninput=()=>{const n=paint();if(rows.length)sacStatus(n?n+' de '+rows.length+' registros':'Ningún registro coincide con el filtro.',n?'ready':'empty');};
     panel.onsubmit=async e=>{
       e.preventDefault();if(submit.disabled||isDisabledInThisTab)return;
-      const value=authIdentifier(serial.value);
+      const value=normalizeSacSerial(serial.value);
       rows=[];filter.value='';paint();
-      if(!/^(?:[A-Z][A-Z0-9]{9,19}|(?:48575443|5A544547)[A-F0-9]{6,12})$/.test(value)||/^[A-F0-9]{12}$/.test(value)){sacStatus('Ingresa una serie ONT válida, no una MAC.','error');return;}
+      if(!/^[45][A-Z0-9]{15}$/.test(value)){sacStatus(value.length!==16?'La serie ONT debe tener 16 caracteres.':'La serie ONT debe iniciar con 4 o 5.','error');return;}
       serial.value=value;submit.disabled=true;const q=++sequence;sacStatus('Consultando historial…','loading');
       const response=await chrome.runtime.sendMessage({action:'lcSacLookup',serial:value}).catch(()=>null);
       if(q!==sequence)return;submit.disabled=false;
