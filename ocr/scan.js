@@ -1,7 +1,7 @@
 'use strict';
 // Lee solo identificadores del equipo. OCR.Space se usa como respaldo cuando el OCR local falla.
 const SERIAL_FORMATS=[
- /^(?:48575443|5A544547|414C434C)[0-9A-F]{7,8}$/,
+ /^(?:48575443|5A544547|414C434C)[0-9A-F]{7,9}$/,
  /^53[0-9A-F]{13,14}$/,
  /^(?:HWTC|ZTEG|ALCL)[0-9A-F]{8}$/,
  /^(?:FHTT|MSTC|CMDC)[0-9A-Z]{6,14}$/,
@@ -393,30 +393,37 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
   const pool=scanCandidates({});
   const emtaHint=String(equipmentType).toUpperCase()==='EMTA';
   const ouiPromise=kind==='MAC'||kind==='equipo'?loadHfcOui():Promise.resolve({});
-  // Formatos conocidos y comprobados por el lector. Un código sin etiqueta nunca decide entre MAC.
-  await readNativeLabelBars(image,pool,true);
-  // En ONT/serie, los códigos de barras contienen la serie completa: devolverla
-  // aquí evita esperar el catálogo EMTA y cargar Tesseract para cada etiqueta.
-  if(kind==='Serie'||kind==='equipo'&&!emtaHint){
-   const nativeSerial=chooseLabel(pool,kind,true,false);
-   if(nativeSerial?.kind==='Serie'&&knownSerial(nativeSerial.value))return nativeSerial;
-  }
-  pool.ouiHfc=await ouiPromise;
-  const quickBars=kind==='Serie'||kind==='equipo'&&!emtaHint||kind==='MAC';
-  if(kind!=='MAC'||!pool.regions.length)await readLabelBars(blob,pool,true,quickBars);
-  if(kind==='MAC'&&!pool.regions.length)await readLabelBars(blob,pool,true,false);
-  const barcodeSerial=chooseLabel(pool,kind,true,emtaHint);
-  if((kind==='Serie'||kind==='equipo')&&barcodeSerial?.kind==='Serie'&&knownSerial(barcodeSerial.value))return barcodeSerial;
   let worker;
   try{worker=await getWorker();}
   catch{return await scanWithOcrSpace(pool,image,kind,emtaHint)||{ok:false};}
+  // Primero reconocer los caracteres visibles en la selección del usuario.
+  // PSM 7 favorece una línea de serie o MAC y evita pasar por lectores de barras.
+  await worker.setParameters({tessedit_pageseg_mode:'7'});
+  const firstText=await worker.recognize(preprocessCanvasForOCR(image));
+  addOcrText(pool,firstText.data.text,'text-fast',emtaHint);
+  const textResult=chooseLabel(pool,kind,true,emtaHint);
+  if(kind==='Serie'&&textResult?.kind==='Serie')return textResult;
+  if(kind==='equipo'&&textResult&&(
+   emtaHint?textResult.kind==='MAC'&&pool.cable.has(textResult.value)
+    :textResult.kind==='Serie'&&knownSerial(textResult.value)||textResult.kind==='MAC'&&pool.cable.has(textResult.value)
+  ))return textResult;
+  if(kind==='MAC'&&textResult?.kind==='MAC'&&pool.cable.has(textResult.value))return textResult;
+  if(kind==='UA'&&textResult?.kind==='UA')return textResult;
+  pool.ouiHfc=await ouiPromise;
+  // Lectura de códigos solo de respaldo para recortes donde el OCR no encontró texto.
+  await readNativeLabelBars(image,pool,true);
+  const quickBars=kind==='Serie'||kind==='equipo'&&!emtaHint||kind==='MAC';
+  if(kind!=='MAC'||!pool.regions.length)await readLabelBars(blob,pool,true,quickBars);
+  if(kind==='MAC'&&!pool.regions.length)await readLabelBars(blob,pool,true,false);
+  const barcodeResult=chooseLabel(pool,kind,true,emtaHint);
+  if((kind==='Serie'||kind==='equipo')&&barcodeResult?.kind==='Serie'&&knownSerial(barcodeResult.value))return barcodeResult;
   const hfcBarcode=[...pool.bars].some(value=>/^[A-F0-9]{12}$/.test(value)&&pool.ouiHfc[value.slice(0,6)]);
   if(kind==='MAC'||(kind==='equipo'&&(emtaHint||hfcBarcode))){
    await readCableRegions(worker,image,pool);
    const cable=chooseLabel(pool,kind,true,emtaHint);
    if(cable?.kind==='MAC')return cable;
   }
-  // Primera pasada rápida sobre un bloque de texto; las rotaciones quedan como respaldo.
+  // OCR de bloque y rotaciones quedan como respaldo para fotos complejas o inclinadas.
   await worker.setParameters({tessedit_pageseg_mode:'6'});
   const angles=[0,180,90,-90];
   for(const angle of angles){
