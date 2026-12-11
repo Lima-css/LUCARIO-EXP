@@ -25,6 +25,17 @@ async function lucarioEnsureOcrDocument() {
  await lucarioOcrOpening;
 }
 async function lcRunAction(req,sender){
+ if(req.action==='lcCaptureVisibleOcr'){
+  const r=req.rect, viewport=req.viewport;
+  if(!lcLaraigo(sender)||!r||!viewport||
+     ![r.x,r.y,r.width,r.height,viewport.width,viewport.height].every(Number.isFinite)||
+     r.x<0||r.y<0||r.width<45||r.height<45||r.x+r.width>viewport.width||r.y+r.height>viewport.height||
+     viewport.width>10000||viewport.height>10000)return {ok:false};
+  return await new Promise(resolve=>chrome.tabs.captureVisibleTab(sender.tab.windowId,{format:'png'},dataUrl=>{
+   if(chrome.runtime.lastError||typeof dataUrl!=='string'||dataUrl.length>20000000)resolve({ok:false});
+   else resolve({ok:true,dataUrl,viewport});
+  }));
+ }
  if(req.action==='lcSacLookup'){
   const serial=String(req.serial||'').toUpperCase();
   if(!lcLaraigo(sender)||!lcOnt(serial))return {ok:false,status:'invalid'};
@@ -99,7 +110,7 @@ async function lcRunAction(req,sender){
  return {ok:false,status:'invalid'};
 }
 chrome.runtime.onMessage.addListener((req,sender,respond)=>{
- if(!['lcSacLookup','lcReadOcrPhoto','lcScanChatPhoto'].includes(req?.action))return false;
+ if(!['lcSacLookup','lcReadOcrPhoto','lcScanChatPhoto','lcCaptureVisibleOcr'].includes(req?.action))return false;
  if(sender.id!==chrome.runtime.id)return false;
  lcRunAction(req,sender).then(respond).catch(()=>respond({ok:false,status:'no_response'}));
  return true;

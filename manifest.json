@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LUCARIO - EXP",
-  "version": "2.6.18",
+  "version": "2.6.19",
   "description": "Panel de asistencia para Laraigo: gestión de tickets, respuestas operativas, plantillas y cierre.",
   "permissions": [
     "storage",
@@ -82,7 +82,7 @@
       ]
     }
   ],
-  "version_name": "2.6.18 · EMTA OCR interno",
+  "version_name": "2.6.19 · lectura de imagen del chat",
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   }

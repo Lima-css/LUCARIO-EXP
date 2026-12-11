@@ -5608,8 +5608,6 @@ container.setAttribute('data-darkreader-ignore', '');
   async function lcOcrPhotoBlob(img, signal) {
     const source = new URL(img.currentSrc || img.src, location.href);
     const allowed = /^(?:image\/(?:jpeg|png|webp|bmp|gif|avif)|application\/octet-stream)$/i;
-    if (!['https:', 'blob:', 'data:'].includes(source.protocol) &&
-        !(source.protocol === 'http:' && source.origin === location.origin && chrome.runtime.id === 'lucario-sim-local')) return null;
     // Priorizar los bytes originales de la foto seleccionada cuando ya son accesibles desde el chat.
     if (source.protocol === 'blob:' || source.protocol === 'data:' || source.origin === location.origin) {
       try {
@@ -5634,13 +5632,45 @@ container.setAttribute('data-darkreader-ignore', '');
       }
     } catch { /* Las imágenes sin CORS requieren la ruta de lectura autorizada. */ }
     if (signal.aborted) return null;
-    if (source.protocol !== 'https:' || chrome.runtime.id === 'lucario-sim-local') return null;
+    if (source.protocol === 'https:' && chrome.runtime.id !== 'lucario-sim-local') {
+      try {
+        const result = await chrome.runtime.sendMessage({ action: 'lcReadOcrPhoto', url: source.href });
+        if (!signal.aborted && result?.ok && allowed.test(result.mime) && typeof result.base64 === 'string' &&
+            result.base64.length <= Math.ceil(LC_OCR_MAX / 3) * 4) {
+          const decoded = atob(result.base64);
+          return new Blob([Uint8Array.from(decoded, c => c.charCodeAt(0))], { type: result.mime });
+        }
+      } catch { /* Si el host de Laraigo exige CORS/cookies especiales, usar el recorte visible. */ }
+    }
+    return lcOcrVisiblePhotoBlob(img, signal);
+  }
+
+  async function lcOcrVisiblePhotoBlob(img, signal) {
     try {
-      const result = await chrome.runtime.sendMessage({ action: 'lcReadOcrPhoto', url: source.href });
-      if (signal.aborted || !result?.ok || !allowed.test(result.mime) || typeof result.base64 !== 'string' ||
-          result.base64.length > Math.ceil(LC_OCR_MAX / 3) * 4) return null;
-      const decoded = atob(result.base64);
-      return new Blob([Uint8Array.from(decoded, c => c.charCodeAt(0))], { type: result.mime });
+      const rect = img.getBoundingClientRect();
+      if (signal.aborted || rect.left < 0 || rect.top < 0 || rect.right > innerWidth || rect.bottom > innerHeight ||
+          rect.width < 45 || rect.height < 45) return null;
+      const viewport = { width: innerWidth, height: innerHeight };
+      const result = await chrome.runtime.sendMessage({
+        action: 'lcCaptureVisibleOcr',
+        rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height },
+        viewport
+      });
+      if (signal.aborted || !result?.ok || typeof result.dataUrl !== 'string') return null;
+      const screenshot = await createImageBitmap(await (await fetch(result.dataUrl)).blob());
+      try {
+        const scaleX = screenshot.width / result.viewport.width;
+        const scaleY = screenshot.height / result.viewport.height;
+        const sx = Math.max(0, Math.floor(rect.left * scaleX));
+        const sy = Math.max(0, Math.floor(rect.top * scaleY));
+        const sw = Math.min(screenshot.width - sx, Math.ceil(rect.width * scaleX));
+        const sh = Math.min(screenshot.height - sy, Math.ceil(rect.height * scaleY));
+        if (sw < 45 || sh < 45) return null;
+        const canvas = document.createElement('canvas');
+        canvas.width = sw; canvas.height = sh;
+        canvas.getContext('2d').drawImage(screenshot, sx, sy, sw, sh, 0, 0, sw, sh);
+        return await new Promise(resolve => canvas.toBlob(blob => resolve(blob?.size <= LC_OCR_MAX ? blob : null), 'image/jpeg', 0.98));
+      } finally { screenshot.close?.(); }
     } catch { return null; }
   }
 
