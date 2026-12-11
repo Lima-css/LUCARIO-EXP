@@ -8,11 +8,6 @@ const lcLaraigo = sender => {
 };
 const lcSacPage = u => {const v=lcWeb(u);return v && LC_SAC_ORIGINS.has(v.origin) && /^\/sac(?:\/|$)/i.test(v.pathname);};
 const lcOnt = s => /^(?:[A-Z][A-Z0-9]{9,19}|(?:48575443|5A544547)[A-F0-9]{6,12})$/.test(s)&&!/^[A-F0-9]{12}$/.test(s);
-function lcWindowsOcr(message){
- return new Promise(resolve=>chrome.runtime.sendNativeMessage('com.lucario.ocr',message,response=>{
-  if(chrome.runtime.lastError)resolve(null);else resolve(response||null);
- }));
-}
 let lucarioOcrOpening = null;
 const LUCARIO_OCR_PAGE = 'ocr/scan.html';
 async function lucarioEnsureOcrDocument() {
@@ -70,19 +65,6 @@ async function lcRunAction(req,sender){
      !['image/jpeg','image/png','image/webp','image/gif','image/bmp','image/avif','application/octet-stream'].includes(req.mime)||
      typeof req.base64!=='string'||!req.base64.length||req.base64.length>16*1024*1024||req.base64.length%4!==0||
      !chrome.offscreen?.createDocument)return {ok:false};
-  // Primero usa OCR de Windows a través del host nativo local. La imagen no sale del equipo.
-  // Si el host no está instalado/disponible, se conserva el OCR local existente como respaldo.
-  try {
-   const native=await lcWindowsOcr({
-    action:'recognize',mime:req.mime,base64:req.base64
-   });
-   if(native?.ok&&typeof native.text==='string'&&native.text.length<=50000){
-    await lucarioEnsureOcrDocument();
-    return (await chrome.runtime.sendMessage({
-     action:'lucarioWindowsOcrText',text:native.text,kind:req.kind
-    }))||{ok:false,engine:'windows'};
-   }
-  }catch { /* Sin host local registrado, usar el motor OCR incluido en Lucario. */ }
   await lucarioEnsureOcrDocument();
   return (await chrome.runtime.sendMessage({
    action:'lucarioLocalOcrEngine',mime:req.mime,base64:req.base64,kind:req.kind

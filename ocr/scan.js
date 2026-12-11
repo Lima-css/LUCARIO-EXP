@@ -8,7 +8,15 @@ const SERIAL_FORMATS=[
  /^ZTEY[A-Z0-9]{4}\d{7,8}$/
 ];
 const knownSerial=s=>SERIAL_FORMATS.some(re=>re.test(s));
-const macCode=s=>{const v=s.trim();const m=v.match(/^(?:[0-9A-F]{12}|[0-9A-F]{2}(?:[:. -][0-9A-F]{2}){5}|[0-9A-F]{4}(?:\.[0-9A-F]{4}){2})(?=$|[^0-9A-Z:-])/);return m?m[0].replace(/[^0-9A-F]/g,''):'';};
+function macCode(input){
+ const text=String(input||'').toUpperCase();
+ const candidates=text.match(/(?<![A-Z0-9])[A-Z0-9](?:[\s:._-]*[A-Z0-9]){11}(?![A-Z0-9])/g)||[];
+ for(const token of candidates){
+  const value=token.replace(/[\s:._-]/g,'').replace(/[OQ]/g,'0').replace(/[IL]/g,'1').replace(/S/g,'5').replace(/G/g,'6');
+  if(/^[0-9A-F]{12}$/.test(value))return value;
+ }
+ return '';
+}
 const one=set=>set.size===1?[...set][0]:'';
 function scanCandidates(){
  return {bars:new Set(),regions:[],serial:new Map(),cable:new Map(),mac:new Map(),ua:new Map()};
@@ -72,12 +80,6 @@ function chooseLabel(pool,expected,strong=false) {
  // Una etiqueta de módem con varios MAC no debe devolver otro identificador en su lugar.
  if(barcodeMacs.length>1)return null;
  return result('Serie',serial)||result('MAC',mac);
-}
-function scanWindowsOcrText(raw,kind){
- const pool=scanCandidates();
- addOcrText(pool,raw,'windows');
- const found=chooseLabel(pool,kind,false);
- return found?{...found,engine:'windows'}:{ok:false,engine:'windows'};
 }
 const runtime=globalThis.chrome?.runtime;
 const here=file=>new URL(file,location.href).href;
@@ -242,10 +244,6 @@ async function scanMessage({kind,mime,base64}){
 if(runtime?.id){
  runtime.onMessage.addListener((message,sender,respond)=>{
   if(sender.id!==runtime.id||sender.tab)return false;
-  if(message?.action==='lucarioWindowsOcrText'){
-   if(typeof message.text!=='string'||message.text.length>50000||!['Serie','MAC','UA','equipo'].includes(message.kind))return false;
-   respond(scanWindowsOcrText(message.text,message.kind));return false;
-  }
   if(message?.action!=='lucarioLocalOcrEngine')return false;
   scanMessage(message).then(respond);return true;
  });
