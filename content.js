@@ -286,6 +286,11 @@
   }
 
   let isScanningQueue = !isDisabledInThisTab;
+  let isGreetingPaused = false;
+  chrome.storage.local.get(['lucario_greeting_paused'], res => {
+    isGreetingPaused = Boolean(res?.lucario_greeting_paused);
+    updateGreetingPauseUI();
+  });
   let isPausedForQuestion = false;
   let scannerLoopTimeout = null;
   let currentTicketIndex = 0;
@@ -1890,7 +1895,7 @@
       doesDomChatContainMessage(INITIAL_CONTACT_TEXT);
 
     // PASO 1: Enviar el saludo DE INMEDIATO (0s) SOLO si aún no fue enviado en este ticket
-    if (!greetingAlreadyPresent) {
+    if (!greetingAlreadyPresent && !isGreetingPaused) {
       showToast(`1/2 Enviando saludo inmediato...`, "info");
       if (badge) badge.innerText = ` Enviando saludo inmediato...`;
 
@@ -1903,7 +1908,7 @@
         return false;
       }
       markTicketAsGreeted(initialSot, initialTicketNum, activeConvId);
-    } else {
+    } else if (greetingAlreadyPresent) {
       markTicketAsGreeted(initialSot, initialTicketNum, activeConvId);
       showToast(`Saludo ya enviado previamente. Evaluando 2° mensaje...`, "info");
     }
@@ -2595,7 +2600,7 @@
 
       // 3. PRIMORDIAL: Enviar 1° Saludo ("Hola Técnico, Procederemos con la atención") SÍ O SÍ primero
       let greetedNow = false;
-      if (!alreadyGreeted) {
+      if (!alreadyGreeted && !isGreetingPaused) {
         if (badge) {
           badge.innerText = `[2° Plano] Ticket #${tNum}: Enviando 1° Saludo...`;
         }
@@ -2617,7 +2622,7 @@
         } else {
           return false;
         }
-      } else {
+      } else if (alreadyGreeted) {
         markTicketAsGreeted(dPre?.sot || null, tNum, convId);
       }
 
@@ -2759,6 +2764,14 @@
     if (cubeDot) {
       cubeDot.className = `lc-cube-dot ${isScanningQueue && !isDisabledInThisTab ? 'active' : 'paused'}`;
     }
+  }
+
+  function updateGreetingPauseUI() {
+    const button = document.getElementById('lc-btn-greeting-pause');
+    if (!button) return;
+    button.textContent = isGreetingPaused ? 'Saludo pausado' : 'Pausar saludo';
+    button.setAttribute('aria-pressed', String(isGreetingPaused));
+    button.title = isGreetingPaused ? 'Reanudar saludo automático' : 'Pausar solo el saludo automático';
   }
 
   function pauseScanner() {
@@ -3970,8 +3983,14 @@
     traslado: ['TICKET: {TICKET}', TPL_HEAD + 'TRASLADO EXTERNO', 'EQUIPOS ACTIVADOS: ', '', 'ESTADO:  ACTIVADO', TPL_WHO].join('\n'),
     traslado_interno: ['TICKET: {TICKET}', TPL_HEAD + 'TRASLADO INTERNO', 'EQUIPOS ACTIVADOS: ', '', 'ESTADO:  ACTIVADO', TPL_WHO].join('\n'),
     desactivacion_mesh: ['TICKET: {TICKET}', TPL_HEAD + 'DESACTIVACION MESH', 'SERIE REPETIDOR: ', 'ESTADO: ATENDIDO', TPL_WHO].join('\n'),
-    cintillo_hfc: ['TICKET: {TICKET}', TPL_HEAD + 'CONSULTA DE CINTILLOS HFC', 'PLANO: ', 'TAP:   X   SATURADO', TPL_WHO].join('\n'),
-    cintillo_ftth: ['TICKET: {TICKET}', TPL_HEAD + 'CONSULTA DE CINTILLOS FTTH', 'PLANO: ', 'FAT    SATURADO', TPL_WHO].join('\n'),
+    cintillo_hfc: ['TICKET: {TICKET}', TPL_HEAD + 'CONSULTA DE CINTILLOS HFC', 'PLANO: ',
+      'TAP #1: ', 'BORNE TAP #1: ', 'ESTADO TAP #1: ', 'CINTILLOS TAP #1: ',
+      'TAP #2: ', 'BORNE TAP #2: ', 'ESTADO TAP #2: ', 'CINTILLOS TAP #2: ',
+      'TAP #3: ', 'BORNE TAP #3: ', 'ESTADO TAP #3: ', 'CINTILLOS TAP #3: ', TPL_WHO].join('\n'),
+    cintillo_ftth: ['TICKET: {TICKET}', TPL_HEAD + 'CONSULTA DE CINTILLOS FTTH', 'PLANO: ',
+      'FAT #1: ', 'ESTADO FAT #1: ', 'CINTILLOS FAT #1: ',
+      'FAT #2: ', 'ESTADO FAT #2: ', 'CINTILLOS FAT #2: ',
+      'FAT #3: ', 'ESTADO FAT #3: ', 'CINTILLOS FAT #3: ', TPL_WHO].join('\n'),
 
     // ---- Derivación a PEXT · FTTH ----
     pext_ftth_sin: [
@@ -4021,6 +4040,11 @@
   }
   function tplGetRaw(key) {
     const c = tplLoadCustom();
+    const legacy = {
+      cintillo_hfc: ['TICKET: {TICKET}', TPL_HEAD + 'CONSULTA DE CINTILLOS HFC', 'PLANO: ', 'TAP:   X   SATURADO', TPL_WHO].join('\n'),
+      cintillo_ftth: ['TICKET: {TICKET}', TPL_HEAD + 'CONSULTA DE CINTILLOS FTTH', 'PLANO: ', 'FAT    SATURADO', TPL_WHO].join('\n')
+    };
+    if (legacy[key] && c[key] === legacy[key]) { delete c[key]; tplSaveCustom(c); }
     return (typeof c[key] === 'string' && c[key].trim()) ? c[key] : (TPL_DEFAULTS[key] || '');
   }
 
@@ -5206,6 +5230,7 @@ container.setAttribute('data-darkreader-ignore', '');
         </div>
         <div class="lc-actions">
           <button id="lc-btn-disable-tab" class="lc-btn-disable-tab" title="Activo / No activo en esta pestaña">Activo</button>
+          <button id="lc-btn-greeting-pause" class="lc-btn-greeting-pause" type="button" aria-pressed="false">Pausar saludo</button>
           <button id="lc-btn-collapse" class="lc-btn-icon" title="Minimizar">–</button>
         </div>
       </div>
@@ -5404,6 +5429,15 @@ container.setAttribute('data-darkreader-ignore', '');
     const collapseBtn = container.querySelector('#lc-btn-collapse');
     const miniCube = container.querySelector('#lc-mini-cube');
     const disableTabBtn = container.querySelector('#lc-btn-disable-tab');
+    const greetingPauseBtn = container.querySelector('#lc-btn-greeting-pause');
+    greetingPauseBtn?.addEventListener('click', event => {
+      event.stopPropagation();
+      isGreetingPaused = !isGreetingPaused;
+      chrome.storage.local.set({ lucario_greeting_paused: isGreetingPaused });
+      updateGreetingPauseUI();
+      showToast(isGreetingPaused ? 'Saludo automático pausado' : 'Saludo automático reanudado', isGreetingPaused ? 'warning' : 'info');
+    });
+    updateGreetingPauseUI();
     const dragHandle = container.querySelector('#lc-drag-handle');
 
     collapseBtn.addEventListener('click', () => {
@@ -5699,6 +5733,7 @@ container.setAttribute('data-darkreader-ignore', '');
         skip.add(e.index);
         if(e.index+1<lines.length && !lines[e.index+1].trim())skip.add(e.index+1);
       } else if(values[i]) out[e.index]=e.label+':'+(e.equipment?'\n':' ')+values[i];
+      else skip.add(e.index);
     });
     return out.filter((line,i)=>!skip.has(i)&&line.trim()).join('\n');
   }

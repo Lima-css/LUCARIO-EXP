@@ -42,9 +42,10 @@ function addOcrText(pool,raw,pass) {
   const allowGeneric=value&&/\d/.test(value)&&!macCode(value)&&!/^(?:HWTC|ZTEG|ALCL|ZTEATV|ZTEY|GZ|48575443|5A544547)/.test(value);
   if(label&&allowGeneric&&!(labels.skip.test(lines[i-1]||'')&&!labels.specific.test(line)))addRead(pool.serial,value,2,pass);
   const known=knownSerial(value)?value
-    :text.match(/^(ZTEY[A-Z0-9][ \t]*[A-Z0-9][ \t]*[A-Z0-9][ \t]*[A-Z0-9][ \t]*\d{7,8})(?![A-Z0-9])/)?.[1]?.replace(/[ \t]/g,'')
+    :text.match(/^(ZTEY[A-Z0-9]{3,7}\d{5,8})(?![A-Z0-9])/)?.[1]
+      ||text.match(/^(ZTEY[A-Z0-9][ \t]*[A-Z0-9][ \t]*[A-Z0-9][ \t]*[A-Z0-9][ \t]*\d{7,8})(?![A-Z0-9])/)?.[1]?.replace(/[ \t]/g,'')
       ||text.match(/^(GZ\d{3,7}[ \t]+\d{7,11})(?!\d)/)?.[1]?.replace(/[ \t]/g,'')||'';
-  if(knownSerial(known))addRead(pool.serial,known,label?3:2,pass);
+  if(known && (/^ZTEY[A-Z0-9]{3,7}\d{5,8}$/.test(known)||knownSerial(known)))addRead(pool.serial,known,label?3:2,pass);
  }
 }
 function chooseLabel(pool,expected,strong=false) {
