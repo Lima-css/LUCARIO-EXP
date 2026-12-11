@@ -4696,6 +4696,17 @@
           }
         }
         return lines.join('\n');
+      },
+      readPreview() {
+        const currentRows=[...rows.children];
+        return currentRows.filter(row=>currentRows.length>1||[...row.children].some(el=>String(el.value||'').trim())).map(row=>{
+          const [serial,ua,type,model]=row.children;
+          const sn=authIdentifier(serial.value), uaValue=authIdentifier(ua.value), modelValue=model.value;
+          const repeater=type.value==='REPETIDOR'?authRepeaterModel(serial.value,type.value):'';
+          if(type.value==='DECO HFC')return `DECO: ${sn||'[serie pendiente]'} / ${uaValue||'[UA pendiente]'} / ${modelValue||'[modelo pendiente]'}`;
+          if(type.value==='DECO IPTV')return `DECO: ${sn||'[serie pendiente]'} / ${modelValue||'[modelo pendiente]'}`;
+          return `${type.value||'EQUIPO'}: ${sn||'[serie/MAC pendiente]'} / ${repeater||modelValue||'[modelo pendiente]'}`;
+        }).join('\n');
       }
     };
   }
@@ -5130,6 +5141,7 @@
       });
     });
     const btnCopyTpl = $('shy-copy-tpl');
+    if(btnCopyTpl)btnCopyTpl.addEventListener('click',e=>{if(!lcValidateTemplateFields()){e.preventDefault();e.stopImmediatePropagation();showToast('Completa los datos del equipo antes de copiar.','warning');}},true);
     if (btnCopyTpl) btnCopyTpl.addEventListener('click', async () => {
       const txt = normalizeTemplateEditor($('shy-obs')).trim();
       if (!txt) { showToast('No hay plantilla para copiar', 'warning'); return; }
@@ -5137,6 +5149,7 @@
       showToast(ok ? 'Plantilla copiada' : 'No se pudo copiar', ok ? 'info' : 'warning');
     });
     const btnSendTpl = $('shy-send-tpl');
+    if(btnSendTpl)btnSendTpl.addEventListener('click',e=>{if(!lcValidateTemplateFields()){e.preventDefault();e.stopImmediatePropagation();showToast('Completa los datos del equipo antes de enviar.','warning');}},true);
     if (btnSendTpl) btnSendTpl.addEventListener('click', async () => {
       const f = current();
       if (!f) { showToast('Abre un chat primero', 'warning'); return; }
@@ -5356,9 +5369,9 @@ container.setAttribute('data-darkreader-ignore', '');
             <div class="lc-auth-modal" id="lc-auth-modal" style="display: none;">
               <div class="lc-auth-heading">Generar código de autorización</div>
               <div class="lc-auth-next">Próximo código: <strong id="lc-auth-next">—</strong></div>
-              <div class="shy-label">Equipos a retirar</div><div id="lc-auth-remove"></div>
+              <fieldset class="lc-auth-equipment-group"><legend>Equipos a retirar</legend><div id="lc-auth-remove"></div></fieldset>
               <div id="lc-auth-install-wrap">
-                <div class="shy-label">Equipos a instalar</div><div id="lc-auth-install"></div>
+                <fieldset class="lc-auth-equipment-group"><legend>Equipos a instalar</legend><div id="lc-auth-install"></div></fieldset>
               </div>
               <label class="shy-label" for="lc-auth-reason">Motivo</label>
               <select class="tpl-select" id="lc-auth-reason"></select>
@@ -5802,6 +5815,20 @@ container.setAttribute('data-darkreader-ignore', '');
     });
     return out.filter((line,i)=>!skip.has(i)&&line.trim()).join('\n');
   }
+  function lcSyncTemplateFromFields(f,key,lines,entries,omitted,signature) {
+    if(!f||lcCurrentTicket()!==String(f.ticketnum)||lcModes.rendered!==signature||!lcCanEditFields(f)||tplResolvedKey(f)!==key)return;
+    const values=entries.map(e=>e.optional&&omitted.has(e.optional)?'':e.get());
+    const text=lcPlanText(lines,entries,values,omitted);
+    const obs=document.getElementById('shy-obs');
+    if(!obs||(obs.value===text&&f.obs===text))return;
+    obs.value=text;f.obs=text;f.obsEdited=false;f.obsAuto=true;f.obsDirty=true;f.obsEditedAt=0;shyApplyTemplateClosure(f,text);
+    shySaveDraft(f);f.updated=Date.now();shySave();shyAutoSize(obs);
+  }
+  function lcValidateTemplateFields() {
+    if(lcModes.mode!=='fields')return true;
+    for(const e of lcModes.entries){const rows=e.equipment?e.state():[];if(e.equipment&&(rows.length>1||rows.some(r=>r.some(Boolean)))&&!e.validate())return false;}
+    return true;
+  }
   function lcAssistModeRender(f) {
     const root=document.getElementById('lc-template-assist'); if(!root)return;
     const visible=lcCanEditFields(f);root.hidden=!visible;
@@ -5840,6 +5867,7 @@ container.setAttribute('data-darkreader-ignore', '');
       if(!activeForm()||key!=='plan'||!optionalGroups.has(name)) return;
       if(hide)omitted.add(name);else omitted.delete(name);
       f.lcPlanOmitted=[...omitted];f.updated=Date.now();shySave();syncPlanGroups();
+      lcSyncTemplateFromFields(f,key,lines,lcModes.entries,omitted,signature);
       lcRenderToaEquipment(lcToa.sot,lcToa.result,lcToa.busy);
       const g=optionalGroups.get(name);
       if(hide)g.add.focus();else g.group.querySelector('input')?.focus();
@@ -5862,7 +5890,9 @@ container.setAttribute('data-darkreader-ignore', '');
         f.lcFieldDrafts||={};f.lcFieldDrafts[key]||={};
         f.lcFieldDrafts[key][planoIndex]=planoInput.value;
         f.lcFieldDrafts[key][detailIndex]={items:items.map(x=>({...x,cintillos:x.cintillos.slice()}))};
-        f.updated=Date.now();shySave();lcRenderToaEquipment(lcToa.sot,lcToa.result,lcToa.busy);
+        f.updated=Date.now();shySave();
+        lcSyncTemplateFromFields(f,key,lines,lcModes.entries,new Set(),signature);
+        lcRenderToaEquipment(lcToa.sot,lcToa.result,lcToa.busy);
       };
       planoInput.oninput=updateCintDraft;
       const renderCintItems=()=>{
@@ -5898,14 +5928,7 @@ container.setAttribute('data-darkreader-ignore', '');
         if(isHfc)return `TAP #${number}${x.borne.trim()?` X ${x.borne.trim()}`:''} ${x.status==='no_saturado'?`NO SATURADO / ${c}`:'SATURADO'}`;
         return `FAT #${number} ${x.status==='no_saturado'?`NO SATURADO / ${c}`:'SATURADO'}`;
       }).join('\n')});
-      const apply=document.createElement('button');apply.type='button';apply.className='shy-btn lc-tpl-apply';apply.textContent='Aplicar campos a la plantilla';
-      apply.onclick=()=>{
-        if(!activeForm())return;
-        const values=lcModes.entries.map(e=>e.get());
-        if(f.obsEdited&&String(f.obs||'').trim()&&!window.confirm('¿Reemplazar el texto editado por esta plantilla?'))return;
-        const obs=document.getElementById('shy-obs');obs.value=lcPlanText(lines,lcModes.entries,values,new Set());obs.dispatchEvent(new Event('input',{bubbles:true}));
-        showToast('Plantilla completada. No se ha enviado.','info');
-      };host.append(apply);return;
+      return;
     }
     lines.forEach((line,index)=>{
       const parts=line.match(/^([^:]{2,45}):\s*(.*)$/);
@@ -5951,7 +5974,7 @@ container.setAttribute('data-darkreader-ignore', '');
           });
           persist();
         };
-        lcModes.entries.push({index,label,equipment:true,optional,state,group,prepare,get:()=>list.read(true),validate:()=>list.read()});
+        lcModes.entries.push({index,label,equipment:true,optional,state,group,prepare,get:()=>list.readPreview(),validate:()=>list.read()});
         return;
       }
       const row=document.createElement('div');row.className='lc-template-field';
@@ -5967,24 +5990,14 @@ container.setAttribute('data-darkreader-ignore', '');
       if(lcCurrentTicket()!==String(f.ticketnum)||lcModes.rendered!==signature)return;
       f.lcFieldDrafts||={}; f.lcFieldDrafts[key]=Object.fromEntries(lcModes.entries.map(e=>[e.index,e.state()]));
     };
-    const persistAndUpdate=()=>{persist();lcRenderToaEquipment(lcToa.sot,lcToa.result,lcToa.busy);};
-    host.oninput=persistAndUpdate;host.onchange=persistAndUpdate;host.onclick=()=>queueMicrotask(persistAndUpdate);
+    const persistAndUpdate=()=>{
+      persist();
+      lcSyncTemplateFromFields(f,key,lines,lcModes.entries,omitted,signature);
+      lcRenderToaEquipment(lcToa.sot,lcToa.result,lcToa.busy);
+    };
+    host.oninput=persistAndUpdate;host.onchange=persistAndUpdate;host.onclick=e=>{if(e.target.closest('.lc-auth-equipment-add,.lc-auth-equipment-row button'))queueMicrotask(persistAndUpdate);};
     for(const ev of ['keydown','keyup','keypress'])host['on'+ev]=e=>e.stopPropagation();
     if(optionalGroups.size){host.append(restore);syncPlanGroups();}
-    const apply=document.createElement('button');apply.type='button';apply.className='shy-btn lc-tpl-apply';apply.textContent='Aplicar campos a la plantilla';
-    apply.onclick=()=>{
-      if(lcCurrentTicket()!==String(f.ticketnum)||!lcCanEditFields(f)||tplResolvedKey(f)!==key)return;
-      const values=[];
-      for(const e of lcModes.entries){
-        if(e.optional&&omitted.has(e.optional)){values.push('');continue;}
-        const v=e.equipment&&e.state().some(r=>r.some(Boolean))?e.validate():e.get();
-        if(e.equipment&&e.state().some(r=>r.some(Boolean))&&!v)return;
-        values.push(v);
-      }
-      if(f.obsEdited&&String(f.obs||'').trim()&&!window.confirm('¿Reemplazar el texto editado por esta plantilla?'))return;
-      const obs=document.getElementById('shy-obs');obs.value=lcPlanText(lines,lcModes.entries,values,omitted);obs.dispatchEvent(new Event('input',{bubbles:true}));
-      showToast('Plantilla completada. No se ha enviado.', 'info');
-    };host.append(apply);
   }
   function lcInitTools() {
     const id=(x)=>document.getElementById(x);
