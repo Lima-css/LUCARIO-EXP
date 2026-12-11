@@ -5829,7 +5829,11 @@ container.setAttribute('data-darkreader-ignore', '');
   }
   function lcValidateTemplateFields() {
     if(lcModes.mode!=='fields')return true;
-    for(const e of lcModes.entries){const rows=e.equipment?e.state():[];if(e.equipment&&(rows.length>1||rows.some(r=>r.some(Boolean)))&&!e.validate())return false;}
+    for(const e of lcModes.entries){
+      const rows=e.state();
+      if(e.equipment&&(rows.length>1||rows.some(r=>r.some(Boolean)))&&!e.validate())return false;
+      if(e.multiple&&rows.length>1&&!e.validate())return false;
+    }
     return true;
   }
   function lcAssistModeRender(f) {
@@ -5937,6 +5941,32 @@ container.setAttribute('data-darkreader-ignore', '');
       const parts=line.match(/^([^:]{2,45}):\s*(.*)$/);
       if(!parts||/^(?:N\. TICKET|TICKET|REALIZADO POR|ESTADO|CONFORMIDAD)$/i.test(parts[1]))return;
       const label=parts[1], equipment=/^EQUIPOS?\b/i.test(label);
+      if((key==='mesh'||key==='desactivacion_mesh')&&/^SERIE\s+REPETIDOR$/i.test(label)){
+        const group=document.createElement('div');group.className='lc-repeater-series';
+        const rowHost=document.createElement('div');rowHost.className='lc-repeater-series-list';group.append(rowHost);host.append(group);
+        const saved=Array.isArray(localDraft[index])?localDraft[index].map(v=>String(v||'')):[String(localDraft[index]||parts[2]||'')];
+        const values=saved.length?saved:[''];
+        const renderRows=()=>{
+          rowHost.replaceChildren();
+          values.forEach((value,i)=>{
+            const row=document.createElement('div');row.className='lc-repeater-series-row'+(i?' has-remove':'');
+            const field=document.createElement('input');field.className='lc-auth-input';field.autocomplete='off';field.spellcheck=false;field.placeholder='Serie del repetidor';field.setAttribute('aria-label',`Serie del repetidor ${i+1}`);field.value=value;
+            const scan=document.createElement('button');scan.type='button';scan.className='lc-template-ocr';scan.textContent='🎯';scan.setAttribute('aria-label',`Escanear repetidor ${i+1}`);scan.setAttribute('aria-pressed','false');scan.title='Selecciona la foto del repetidor';scan.onclick=()=>lcOpenOcr(field,'Serie',null,scan);
+            row.append(field,scan);
+            if(i){const remove=document.createElement('button');remove.type='button';remove.className='lc-repeater-series-remove';remove.textContent='Quitar';remove.setAttribute('aria-label',`Quitar repetidor ${i+1}`);remove.onclick=()=>{values.splice(i,1);renderRows();persistAndUpdate();};row.append(remove);}
+            field.oninput=()=>{values[i]=field.value;};
+            rowHost.append(row);
+          });
+        };
+        renderRows();
+        const add=document.createElement('button');add.type='button';add.className='lc-repeater-series-add';add.textContent='+ Agregar repetidor';add.onclick=()=>{values.push('');renderRows();persistAndUpdate();rowHost.lastElementChild?.querySelector('input')?.focus();};group.append(add);
+        lcModes.entries.push({index,label,multiple:true,state:()=>values.slice(),get:()=>values.map(lcRepeaterFieldText).filter(Boolean).join('\n'),validate:()=>{
+          const missing=values.findIndex(v=>!String(v||'').trim());
+          if(missing>=0){rowHost.children[missing]?.querySelector('input')?.focus();return false;}
+          return true;
+        }});
+        return;
+      }
       if(equipment&&catalog){
         const group=document.createElement('fieldset');group.className='lc-tpl-equipment-group';
         const legend=document.createElement('legend');legend.textContent=label;group.append(legend);
