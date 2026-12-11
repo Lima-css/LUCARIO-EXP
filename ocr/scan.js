@@ -179,14 +179,7 @@ function chooseLabel(pool,expected,strong=false,emtaHint=false) {
 const runtime=globalThis.chrome?.runtime;
 const here=file=>new URL(file,location.href).href;
 const OCR_SPACE_KEYS=['\x4b\x38\x32\x36\x39\x39\x37\x32\x31\x31\x38\x38\x39\x35\x37','\x4b\x38\x31\x31\x33\x33\x38\x37\x30\x36\x38\x38\x39\x35\x37'];
-let workerPromise=null,processing=false,idleTimer,barReady=false,hfcOuiPromise=null,nativeBarcodeDetectorPromise=null;
-function keepWorkerWarm(){
- clearTimeout(idleTimer);
- idleTimer=setTimeout(()=>{
-  const worker=workerPromise;workerPromise=null;
-  worker?.then(w=>w.terminate()).catch(()=>{});
- },120000);
-}
+let workerPromise=null,processing=false,barReady=false,hfcOuiPromise=null,nativeBarcodeDetectorPromise=null;
 async function loadHfcOui(){
  if(!hfcOuiPromise)hfcOuiPromise=(async()=>{
   try{
@@ -362,15 +355,18 @@ function labelCanvas(image,rotation,contrast,sharpen=false){
  }
  return canvas;
 }
-function preprocessCanvasForOCR(source){
+function preprocessCanvasForOCR(source,maxSize=1100){
  const w=source.width,h=source.height;
- const scale=Math.min(w<1000&&h<1000?1.5:1,1100/Math.max(w,h));
+ const smallTextPass=maxSize<=640;
+ // La pasada rápida trabaja con menos píxeles y sin ampliar recortes normales.
+ // Las pasadas de respaldo conservan la resolución alta para imágenes difíciles.
+ const scale=Math.min(w<(smallTextPass?360:1000)&&h<(smallTextPass?360:1000)?1.5:1,maxSize/Math.max(w,h));
  const canvas=document.createElement('canvas');
  canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
- const ctx=canvas.getContext('2d',{willReadFrequently:true});
+ const ctx=canvas.getContext('2d',smallTextPass?undefined:{willReadFrequently:true});
  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
  ctx.drawImage(source,0,0,canvas.width,canvas.height);
- try{
+ if(!smallTextPass)try{
   const pixels=ctx.getImageData(0,0,canvas.width,canvas.height),data=pixels.data;
   for(let i=0;i<data.length;i+=4){
    const gray=.299*data[i]+.587*data[i+1]+.114*data[i+2];
@@ -378,12 +374,12 @@ function preprocessCanvasForOCR(source){
    data[i]=data[i+1]=data[i+2]=enhanced;
   }
   ctx.putImageData(pixels,0,0);
- }catch{/* Si el navegador limita getImageData, Tesseract recibe la imagen original escalada. */}
+ }catch{/* Si el navegador limita getImageData, dejar el original escalado. */}
  return canvas;
 }
 async function scanMessage({kind,mime,base64,equipmentType=''}){
  if(processing||!['Serie','MAC','UA','equipo'].includes(kind)||typeof base64!=='string'||base64.length>16*1024*1024)return {ok:false};
- processing=true;clearTimeout(idleTimer);
+ processing=true;
  let image;
  try {
   const data=atob(base64);
@@ -398,8 +394,12 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
   catch{return await scanWithOcrSpace(pool,image,kind,emtaHint)||{ok:false};}
   // Primero reconocer los caracteres visibles en la selección del usuario.
   // PSM 7 favorece una línea de serie o MAC y evita pasar por lectores de barras.
-  await worker.setParameters({tessedit_pageseg_mode:'7'});
-  const firstText=await worker.recognize(preprocessCanvasForOCR(image));
+  const textOnlySeries=kind==='Serie'||kind==='equipo'&&!emtaHint;
+  await worker.setParameters({
+   tessedit_pageseg_mode:'7',
+   tessedit_char_whitelist:textOnlySeries?'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-:/ .':''
+  });
+  const firstText=await worker.recognize(preprocessCanvasForOCR(image,640));
   addOcrText(pool,firstText.data.text,'text-fast',emtaHint);
   const textResult=chooseLabel(pool,kind,true,emtaHint);
   if(kind==='Serie'&&textResult?.kind==='Serie')return textResult;
@@ -424,7 +424,7 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
    if(cable?.kind==='MAC')return cable;
   }
   // OCR de bloque y rotaciones quedan como respaldo para fotos complejas o inclinadas.
-  await worker.setParameters({tessedit_pageseg_mode:'6'});
+  await worker.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:''});
   const angles=[0,180,90,-90];
   for(const angle of angles){
    const source=angle===0?image:labelCanvas(image,angle,false,false);
@@ -453,14 +453,13 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
  finally {
   image?.close?.();
   processing=false;
-  keepWorkerWarm();
  }
 }
 if(runtime?.id){
  runtime.onMessage.addListener((message,sender,respond)=>{
   if(sender.id!==runtime.id||sender.tab)return false;
   if(message?.action==='lucarioWarmOcrEngine'){
-   getWorker().then(()=>{keepWorkerWarm();respond({ok:true});}).catch(()=>respond({ok:false}));return true;
+   getWorker().then(()=>respond({ok:true})).catch(()=>respond({ok:false}));return true;
   }
   if(message?.action!=='lucarioLocalOcrEngine')return false;
   scanMessage(message).then(respond);return true;
