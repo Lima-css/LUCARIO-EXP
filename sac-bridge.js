@@ -40,10 +40,33 @@ async function lcRunAction(req,sender){
   const serial=String(req.serial||'').toUpperCase();
   if(!lcLaraigo(sender)||!lcOnt(serial))return {ok:false,status:'invalid'};
   const tabs=(await chrome.tabs.query({})).filter(t=>lcSacPage(t.url)&&t.incognito===sender.tab.incognito);
-  const tab=tabs.find(t=>!/\/login/i.test(t.url))||tabs[0];
+   const tab=tabs.find(t=>{try{return new URL(t.url).searchParams.get('criteria')?.toUpperCase()===serial&&!/\/login/i.test(t.url);}catch{return false;}})
+    ||tabs.find(t=>t.active&&!/\/login/i.test(t.url))||tabs.find(t=>!/\/login/i.test(t.url))||tabs[0];
   if(!tab)return {ok:false,status:'no_tab'};
   const [result]=await chrome.scripting.executeScript({target:{tabId:tab.id},args:[serial,[...LC_SAC_ORIGINS]],func:async (serial,allowed)=>{
    if(!allowed.includes(location.origin)||!/^\/sac(?:\/|$)/i.test(location.pathname))return {ok:false,status:'no_tab'};
+     const parseHistory=doc=>{
+      const simplify=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+      const val=el=>{let copy=el.cloneNode(true);copy.querySelectorAll('script,style,template,[hidden]').forEach(n=>n.remove());return copy.textContent.trim().replace(/\s+/g,' ').slice(0,140);};
+      for(const t of doc.querySelectorAll('table')){
+       const head=t.tHead?.rows[0]||[...t.rows].find(row=>row.querySelector('th'));if(!head)continue;
+       const names=[...head.cells].map(val).map(simplify);
+       const ai=names.findIndex(x=>/^(accion|action)/.test(x)),si=names.findIndex(x=>/^(estado|status)/.test(x)),di=names.findIndex(x=>/fecha|hora|time|date|modifica|modified/.test(x));
+       if(ai<0||si<0)continue;
+       const rows=[...t.rows].filter(row=>row!==head&&row.cells.length>Math.max(ai,si,di)&&!row.querySelector('th')).slice(0,25).map(row=>({action:val(row.cells[ai]),status:val(row.cells[si]),date:di<0?'':val(row.cells[di])})).filter(r=>r.action||r.status);
+       return {rows};
+      }
+      if(/no (?:se encontraron|hay) (?:registros|resultados)|no records found|0 registros/.test(simplify(doc.body?.textContent)))return {rows:[]};
+      return null;
+     };
+     const criteriaInput=[...document.querySelectorAll('input')].find(input=>/^(?:criteria|searchcriteria)$/i.test(input.name||input.id||'')
+       ||input.value.trim().toUpperCase()===serial);
+     const currentCriteria=new URLSearchParams(location.search).get('criteria')?.trim().toUpperCase()
+      ||criteriaInput?.value.trim().toUpperCase();
+     if(currentCriteria===serial){
+      const current=parseHistory(document);
+      if(current?.rows.length)return {ok:true,rows:current.rows};
+     }
    const u=new URL('/sac/HistorySearch.action',location.origin);
    u.search=new URLSearchParams({searchSubmit:'true',advancedSearch:'false',lastSearchWasAdvanced:'',criteria:serial,pageSize:'25',offset:'1'});
    for(const key of ['accountNumber','deviceIdentifier','serviceIdentifier','action','actionDetails','description','username','errorCode','status','startTime','endTime'])u.searchParams.set('refinedSearchCriteria.'+key,'');
@@ -56,18 +79,8 @@ async function lcRunAction(req,sender){
    if(markup.length>2000000)return {ok:false,status:'unexpected'};
    const doc=new DOMParser().parseFromString(markup,'text/html');
    if(/\/login/i.test(res.url)||doc.querySelector('input[type=password]'))return {ok:false,status:'auth'};
-   const simplify=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
-   const val=el=>{let copy=el.cloneNode(true);copy.querySelectorAll('script,style,template,[hidden]').forEach(n=>n.remove());return copy.textContent.trim().replace(/\s+/g,' ').slice(0,140);};
-   for(const t of doc.querySelectorAll('table')){
-    const head=t.tHead?.rows[0]||[...t.rows].find(row=>row.querySelector('th'));if(!head)continue;
-    const names=[...head.cells].map(val).map(simplify);
-    const ai=names.findIndex(x=>/^(accion|action)/.test(x)), si=names.findIndex(x=>/^(estado|status)/.test(x)), di=names.findIndex(x=>/fecha|hora|time|date|modifica|modified/.test(x));
-    if(ai<0||si<0)continue;
-    const rows=[...t.rows].filter(row=>row!==head&&row.cells.length>Math.max(ai,si,di)&&!row.querySelector('th')).slice(0,25).map(row=>({action:val(row.cells[ai]),status:val(row.cells[si]),date:di<0?'':val(row.cells[di])})).filter(r=>r.action||r.status);
-    return {ok:true,rows};
-   }
-   if(/no (?:se encontraron|hay) (?:registros|resultados)|no records found|0 registros/.test(simplify(doc.body?.textContent)))return {ok:true,rows:[]};
-   return {ok:false,status:'unexpected'};
+     const parsed=parseHistory(doc);
+     return parsed?{ok:true,rows:parsed.rows}:{ok:false,status:'unexpected'};
   }});
   return result?.result||{ok:false,status:'no_response'};
  }
