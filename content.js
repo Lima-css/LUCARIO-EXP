@@ -5279,6 +5279,7 @@ container.setAttribute('data-darkreader-ignore', '');
             <label for="lc-sac-serial">Serie de ONT</label>
             <input id="lc-sac-serial" class="lc-auth-input" placeholder="Escribe o pega la serie" autocomplete="off" spellcheck="false" maxlength="35" aria-describedby="lc-sac-status">
             <div class="lc-sac-search-actions"><button type="submit" id="lc-sac-search">Consultar</button><button type="button" id="lc-sac-clear">Limpiar</button></div>
+            <button type="button" id="lc-sac-scan" class="lc-sac-scan">🎯 Escanear ONT</button>
             <div id="lc-sac-filter-wrap" hidden><label for="lc-sac-filter">Filtrar historial</label><input id="lc-sac-filter" class="lc-auth-input" type="search" placeholder="Acción, fecha o estado" autocomplete="off"></div>
             <p id="lc-sac-status" role="status">Introduce una serie ONT.</p>
             <div class="lc-sac-scroll"><table id="lc-sac-table" hidden><thead><tr><th scope="col">Acción</th><th scope="col">Fecha</th></tr></thead><tbody id="lc-sac-body"></tbody></table></div>
@@ -5705,6 +5706,7 @@ container.setAttribute('data-darkreader-ignore', '');
         (kind === 'UA' && job.kind !== 'UA') || typeof value !== 'string' || !/^[A-Z0-9:-]{7,24}$/.test(value)) return false;
     const id = authIdentifier(value);
     const chosen = kind === 'MAC' ? formattedCableMac(id) : id;
+    if (job.ontOnly && (kind !== 'Serie' || !/^[45][A-Z0-9]{15}$/.test(chosen))) return false;
     if (!chosen || (kind === 'UA' && !/^\d{7,18}$/.test(chosen))) return false;
     job.input.value = chosen;
     job.input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -5739,7 +5741,7 @@ container.setAttribute('data-darkreader-ignore', '');
     return true;
   }
 
-  function lcOpenOcr(input, kind, ua, button) {
+  function lcOpenOcr(input, kind, ua, button, ontOnly = false) {
     const toggleOff = lcOcrJob?.button === button;
     lcStopOcr();
     const ticket = lcCurrentTicket();
@@ -5749,7 +5751,7 @@ container.setAttribute('data-darkreader-ignore', '');
     if (!root) return;
     const row = input.closest('.lc-auth-equipment-row');
     const equipmentType = row?.querySelector('select')?.value || '';
-    const job = { ticket, input, kind, ua, button, root, equipmentType, startValue: input.value,
+    const job = { ticket, input, kind, ua, button, root, equipmentType, ontOnly, startValue: input.value,
       watch: new AbortController(), selecting: true };
     lcOcrJob = job;
     const { signal } = job.watch;
@@ -5791,8 +5793,11 @@ container.setAttribute('data-darkreader-ignore', '');
         if (lcApplySilentOcr(job,result)) {
           const equipment = job.detectedType ? ` · ${job.detectedType}${job.detectedModel ? `: ${job.detectedModel}` : ''}` : '';
           showToast(`${result.engine==='OCR.Space'?'OCR en nube aplicado':'Escaneo aplicado'}${equipment}. Revisa el resultado.`, 'info');
+          if (job.ontOnly) job.input.form?.requestSubmit();
         }
-        else showToast('No pude leer una MAC/serie clara en esa etiqueta. Intenta con la foto del equipo girada para que el texto quede derecho y con la etiqueta completa.', 'warning');
+        else showToast(job.ontOnly
+          ? 'No encontré una serie ONT de 16 caracteres que empiece con 4 o 5. Selecciona la etiqueta completa y procura que el texto quede derecho.'
+          : 'No pude leer una MAC/serie clara en esa etiqueta. Intenta con la foto del equipo girada para que el texto quede derecho y con la etiqueta completa.', 'warning');
       } catch { showToast('No se pudo leer esa imagen. Intenta seleccionar la foto otra vez.', 'warning'); }
       finally { lcStopOcr(job); }
     }, { capture: true, signal });
@@ -6046,7 +6051,7 @@ container.setAttribute('data-darkreader-ignore', '');
       f.lcLocalTemplate=e.target.value||null;f.updated=Date.now();
       tplAutoFill(f);shySave();shyRender();
     };
-    const panel=id('lc-sac-panel'), toggle=id('lc-sac-toggle'), serial=id('lc-sac-serial'), filter=id('lc-sac-filter'), submit=id('lc-sac-search'), clearButton=id('lc-sac-clear');
+    const panel=id('lc-sac-panel'), toggle=id('lc-sac-toggle'), serial=id('lc-sac-serial'), filter=id('lc-sac-filter'), submit=id('lc-sac-search'), clearButton=id('lc-sac-clear'), scanButton=id('lc-sac-scan');
     let rows=[], sequence=0, position=null, drag=null;
     const sacStatus=(message,state='idle')=>{panel.dataset.status=state;lcShowStatus('lc-sac-status',message);};
     const place=(x,y)=>{
@@ -6067,6 +6072,7 @@ container.setAttribute('data-darkreader-ignore', '');
     if(typeof ResizeObserver!=='undefined')new ResizeObserver(reclamp).observe(panel);
     const normalizeSacSerial=raw=>authIdentifier(String(raw||'').replace(/^(?:SN|S\s*\/\s*N|SERIE)\s*[:#=.-]?\s*/i,'')).replace(/[^A-Z0-9]/g,'').slice(0,16);
     serial.oninput=()=>{const value=normalizeSacSerial(serial.value);if(serial.value!==value)serial.value=value;};
+    scanButton.onclick=()=>lcOpenOcr(serial,'Serie',null,scanButton,true);
     const close=()=>{++sequence;drag=null;panel.hidePopover();toggle.setAttribute('aria-expanded','false');serial.value='';filter.value='';rows=[];paint();submit.disabled=false;sacStatus('Introduce una serie ONT.');toggle.focus();};
     const paint=()=>{
       const body=id('lc-sac-body'), q=shyNorm(filter.value);body.replaceChildren();
@@ -6126,9 +6132,14 @@ container.setAttribute('data-darkreader-ignore', '');
       rows=[];filter.value='';paint();
       if(!/^[45][A-Z0-9]{15}$/.test(value)){sacStatus(value.length!==16?'La serie ONT debe tener 16 caracteres.':'La serie ONT debe iniciar con 4 o 5.','error');return;}
       serial.value=value;submit.disabled=true;const q=++sequence;sacStatus('Consultando historial…','loading');
-      const response=await chrome.runtime.sendMessage({action:'lcSacLookup',serial:value}).catch(()=>null);
+      let timer;
+      const response=await Promise.race([
+        chrome.runtime.sendMessage({action:'lcSacLookup',serial:value}).catch(()=>null),
+        new Promise(resolve=>{timer=setTimeout(()=>resolve({ok:false,status:'timeout'}),15000);})
+      ]);
+      clearTimeout(timer);
       if(q!==sequence)return;submit.disabled=false;
-      if(!response?.ok){sacStatus(({no_tab:'Abre SAC e inicia sesión en otra pestaña de Edge.',auth:'La sesión de SAC no está activa.',unexpected:'No encontré una tabla de historial reconocible en SAC.'})[response?.status]||'No se pudo consultar SAC en esta sesión.','error');return;}
+      if(!response?.ok){sacStatus(({no_tab:'Abre SAC e inicia sesión en otra pestaña de Edge.',auth:'La sesión de SAC no está activa.',unexpected:'No encontré una tabla de historial reconocible en SAC.',timeout:'SAC tardó demasiado. Revisa que la pestaña siga abierta e intenta otra vez.'})[response?.status]||'No se pudo consultar SAC en esta sesión.','error');return;}
       rows=Array.isArray(response.rows)?response.rows:[];paint();sacStatus(rows.length?rows.length+' registros · hasta 25 resultados':'Sin registros para esa serie.',rows.length?'ready':'empty');
     };
   }

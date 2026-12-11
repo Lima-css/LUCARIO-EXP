@@ -33,7 +33,9 @@
  function request(m){
   if(m.action==='lcScanChatPhoto')return scan(m).catch(()=>({ok:false}));
   if(m.action==='lcSacLookup'){
-   return Promise.resolve({ok:true,rows:m.serial==='ZTEG12345678'||m.serial==='ZTEG00000001'?mockRows:[]});
+   // Datos ficticios visibles en el simulador para cualquier serie ONT válida.
+   // En la extensión instalada, la consulta real sigue yendo a la pestaña SAC.
+   return Promise.resolve({ok:true,rows:/^[45][A-Z0-9]{15}$/.test(String(m.serial||''))?mockRows:[]});
   }
   return Promise.resolve({ok:false});
  }

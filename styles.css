@@ -1644,6 +1644,8 @@ body.lc-ocr-picking img {cursor:crosshair!important;}
 #lc-sac-panel :is(input,button):focus-visible{outline:2px solid var(--sac-accent);outline-offset:1px}
 #lc-sac-panel #lc-sac-search{background:linear-gradient(115deg,#397bff,#3ad2f3);border:1px solid #51b1ed;border-radius:7px;color:#071a31;min-height:32px;font-weight:780}
 #lc-sac-panel #lc-sac-clear{background:#20344e;border-color:#496582;color:#e3edf8}
+#lc-sac-panel .lc-sac-scan{display:block;width:100%;min-height:30px;margin-top:6px;border:1px solid #3b7897;border-radius:7px;background:#15374d;color:#a8e7ff;font:700 11px/1.2 system-ui,sans-serif;cursor:pointer}
+#lc-sac-panel .lc-sac-scan[aria-pressed=true]{border-color:#51b1ed;background:#1d4b68}
 #lc-sac-panel #lc-sac-status{background:#17283f;color:#c3d8ee;border-left:2px solid #4e81ac}
 #lc-sac-panel[data-status=ready] #lc-sac-status{background:#173641;color:#b8f0ed;border-left-color:#56daca}
 #lc-sac-panel[data-status=error] #lc-sac-status{background:#37283b;color:#ffd2d9;border-left-color:#f288a1}
