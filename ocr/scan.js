@@ -73,6 +73,12 @@ function chooseLabel(pool,expected,strong=false) {
  if(barcodeMacs.length>1)return null;
  return result('Serie',serial)||result('MAC',mac);
 }
+function scanWindowsOcrText(raw,kind){
+ const pool=scanCandidates();
+ addOcrText(pool,raw,'windows');
+ const found=chooseLabel(pool,kind,false);
+ return found?{...found,engine:'windows'}:{ok:false,engine:'windows'};
+}
 const runtime=globalThis.chrome?.runtime;
 const here=file=>new URL(file,location.href).href;
 let workerPromise=null,processing=false,idleTimer,barReady=false;
@@ -236,6 +242,10 @@ async function scanMessage({kind,mime,base64}){
 if(runtime?.id){
  runtime.onMessage.addListener((message,sender,respond)=>{
   if(sender.id!==runtime.id||sender.tab)return false;
+  if(message?.action==='lucarioWindowsOcrText'){
+   if(typeof message.text!=='string'||message.text.length>50000||!['Serie','MAC','UA','equipo'].includes(message.kind))return false;
+   respond(scanWindowsOcrText(message.text,message.kind));return false;
+  }
   if(message?.action!=='lucarioLocalOcrEngine')return false;
   scanMessage(message).then(respond);return true;
  });

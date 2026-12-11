@@ -5715,7 +5715,7 @@ container.setAttribute('data-darkreader-ignore', '');
         const result = await chrome.runtime.sendMessage({
           action: 'lcScanChatPhoto', mime: photo.type, base64, kind: job.kind
         });
-        if (lcApplySilentOcr(job,result)) showToast('Escaneo local aplicado. Revisa el tipo y modelo del equipo.', 'info');
+        if (lcApplySilentOcr(job,result)) showToast(result.engine==='windows'?'Escaneo con OCR de Windows aplicado. Revisa el tipo y modelo del equipo.':'Escaneo local aplicado. Revisa el tipo y modelo del equipo.', 'info');
         else showToast('No pude leer una MAC/serie clara en esa etiqueta. Intenta con la foto del equipo girada para que el texto quede derecho y con la etiqueta completa.', 'warning');
       } catch { showToast('No se pudo leer esa imagen. Intenta seleccionar la foto otra vez.', 'warning'); }
       finally { lcStopOcr(job); }

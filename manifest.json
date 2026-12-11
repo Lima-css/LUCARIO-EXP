@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LUCARIO - EXP",
-  "version": "2.6.16",
+  "version": "2.6.17",
   "description": "Panel de asistencia para Laraigo: gestión de tickets, respuestas operativas, plantillas y cierre.",
   "permissions": [
     "storage",
@@ -9,7 +9,8 @@
     "tabs",
     "scripting",
     "notifications",
-    "offscreen"
+    "offscreen",
+    "nativeMessaging"
   ],
   "host_permissions": [
     "*://*.laraigo.com/*",
@@ -82,7 +83,7 @@
       ]
     }
   ],
-  "version_name": "2.6.16 · pruebas",
+  "version_name": "2.6.17 · OCR Windows local",
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   }
