@@ -4705,10 +4705,11 @@
         return currentRows.filter(row=>currentRows.length>1||[...row.children].some(el=>String(el.value||'').trim())).map(row=>{
           const [serial,ua,type,model]=row.children;
           const sn=authIdentifier(serial.value), uaValue=authIdentifier(ua.value), modelValue=model.value;
+          const identifier=type.value==='EMTA'?formattedCableMac(sn)||sn:sn;
           const repeater=type.value==='REPETIDOR'?authRepeaterModel(serial.value,type.value):'';
           if(type.value==='DECO HFC')return `DECO: ${sn||'[serie pendiente]'} / ${uaValue||'[UA pendiente]'} / ${modelValue||'[modelo pendiente]'}`;
           if(type.value==='DECO IPTV')return `DECO: ${sn||'[serie pendiente]'} / ${modelValue||'[modelo pendiente]'}`;
-          return `${type.value||'EQUIPO'}: ${sn||'[serie/MAC pendiente]'} / ${repeater||modelValue||'[modelo pendiente]'}`;
+          return `${type.value||'EQUIPO'}: ${identifier||'[serie/MAC pendiente]'} / ${repeater||modelValue||'[modelo pendiente]'}`;
         }).join('\n');
       }
     };

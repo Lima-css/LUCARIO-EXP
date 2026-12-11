@@ -20,7 +20,7 @@ function macCode(input){
 }
 const one=set=>set.size===1?[...set][0]:'';
 function scanCandidates(ouiHfc={}){
- return {bars:new Set(),regions:[],serial:new Map(),cable:new Map(),mac:new Map(),ua:new Map(),models:new Map(),ouiHfc};
+ return {bars:new Set(),regions:[],serial:new Map(),cable:new Map(),mac:new Map(),ua:new Map(),models:new Map(),ouiHfc,emtaDetected:false};
 }
 function addRead(map,v,weight,pass){
  if(!v)return;
@@ -114,6 +114,7 @@ function looksLikeEmta(raw,ouiHfc={}){
 }
 function addOcrText(pool,raw,pass,emtaHint=false) {
  const isEmta=emtaHint||looksLikeEmta(raw,pool.ouiHfc);
+ if(isEmta)pool.emtaDetected=true;
  const suite=isEmta?extractEmtaSuite(raw,pool.ouiHfc):{cmMac:'',mtaMac:'',wanMac:'',model:''};
  const device=detectDeviceModel(raw);
  if(suite.cmMac){addRead(pool.cable,suite.cmMac,3,pass);pool.models.set(suite.cmMac,{...suite,equipmentType:'EMTA'});}
@@ -144,7 +145,7 @@ function addOcrText(pool,raw,pass,emtaHint=false) {
   if(known && (/^ZTEY[A-Z0-9]{3,7}\d{5,8}$/.test(known)||knownSerial(known))){addRead(pool.serial,known,label?3:2,pass);if(device.model)pool.models.set(known,device);}
  }
 }
-function chooseLabel(pool,expected,strong=false) {
+function chooseLabel(pool,expected,strong=false,emtaHint=false) {
  const verified=new Set([...pool.bars].filter(knownSerial));
  if(verified.size>1)return null;
  const pick=(map,min=1)=>one(new Set([...map].filter(([value,x])=>x.weight>=min&&(!strong||x.weight>=3||x.passes.size>1||pool.bars.has(value))).map(([v])=>v)));
@@ -167,6 +168,9 @@ function chooseLabel(pool,expected,strong=false) {
  if(pool.cable.size)return result('MAC',cable);
  // Una etiqueta de módem con varios MAC no debe devolver otro identificador en su lugar.
  if(barcodeMacs.length>1)return null;
+ const serialModel=pool.models.get(serial)||{};
+ const emta=emtaHint||pool.emtaDetected||serialModel.equipmentType==='EMTA'||Boolean(mac&&pool.ouiHfc[mac.replace(/[^A-F0-9]/g,'').slice(0,6)]);
+ if(emta)return result('MAC',mac);
  return result('Serie',serial)||result('MAC',mac);
 }
 const runtime=globalThis.chrome?.runtime;
@@ -226,7 +230,7 @@ async function scanWithOcrSpace(pool,image,kind,emtaHint=false){
  try{
   const raw=await processOcrSpace(preprocessCanvasForOCR(image));
   addOcrText(pool,raw,'ocr-space',emtaHint);
-  const result=chooseLabel(pool,kind,false);
+  const result=chooseLabel(pool,kind,false,emtaHint);
   return result?{...result,engine:'OCR.Space'}:null;
  }catch{return null;}
 }
@@ -355,13 +359,13 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
   // Formatos conocidos y comprobados por el lector. Un código sin etiqueta nunca decide entre MAC.
   await readLabelBars(blob,pool,true);
   if(kind==='Serie'||kind==='equipo'){
-   let v=chooseLabel(pool,kind,true);
-   if(v?.kind==='Serie'&&knownSerial(v.value))return v;
+   let v=chooseLabel(pool,kind,true,emtaHint);
+   if(kind==='Serie'&&v?.kind==='Serie'&&knownSerial(v.value))return v;
    for(const angle of [4,-4]){
     const tilted=labelCanvas(image,angle,true,true);
     await readLabelBars(tilted.getContext('2d').getImageData(0,0,tilted.width,tilted.height),pool);
-    v=chooseLabel(pool,kind,true);
-    if(v?.kind==='Serie'&&knownSerial(v.value))return v;
+    v=chooseLabel(pool,kind,true,emtaHint);
+    if(kind==='Serie'&&v?.kind==='Serie'&&knownSerial(v.value))return v;
    }
   }
   let worker;
@@ -370,7 +374,7 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
   const hfcBarcode=[...pool.bars].some(value=>/^[A-F0-9]{12}$/.test(value)&&pool.ouiHfc[value.slice(0,6)]);
   if(kind==='MAC'||(kind==='equipo'&&(emtaHint||hfcBarcode))){
    await readCableRegions(worker,image,pool);
-   const cable=chooseLabel(pool,kind,true);
+   const cable=chooseLabel(pool,kind,true,emtaHint);
    if(cable?.kind==='MAC')return cable;
   }
   // Igual que el flujo local de referencia: idioma español+inglés, realce de contraste
@@ -382,14 +386,14 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
    const canvas=preprocessCanvasForOCR(source);
    const result=await worker.recognize(canvas);
    addOcrText(pool,result.data.text,angle,emtaHint);
-   const certain=chooseLabel(pool,kind,true);
-   if(certain){
+   const certain=chooseLabel(pool,kind,true,emtaHint);
+   if(certain&&(certain.kind==='MAC'||kind==='Serie'&&certain.kind==='Serie')){
     // El MAC solo se confirma con su etiqueta, y se coteja con el código si está disponible.
     if(certain.kind!=='MAC'||pool.cable.has(certain.value)||pool.mac.get(certain.value)?.passes.size>1)return certain;
    }
   }
   // El respaldo en nube se llama solo si el OCR incluido no obtuvo un identificador claro.
-  const local=chooseLabel(pool,kind,true);
+  const local=chooseLabel(pool,kind,true,emtaHint);
   if(local)return local;
   return await scanWithOcrSpace(pool,image,kind,emtaHint)||{ok:false};
  }catch{return {ok:false};}
