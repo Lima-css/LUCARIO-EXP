@@ -5695,6 +5695,18 @@ container.setAttribute('data-darkreader-ignore', '');
     const row = job.input.closest('.lc-auth-equipment-row');
     if (row) {
       const selects = row.querySelectorAll('select');
+      if (kind === 'MAC' && selects[0] && !selects[0].value) {
+        const emta = [...selects[0].options].find(option => option.value === 'EMTA');
+        if (emta) { selects[0].value = emta.value; selects[0].dispatchEvent(new Event('change', { bubbles: true })); }
+      }
+      if (kind === 'MAC' && result.model && selects[1]) {
+        const target = String(result.model).toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const modelOption = [...selects[1].options].find(option => {
+          const value = String(option.value).toUpperCase().replace(/[^A-Z0-9]/g, '');
+          return value === target || (value && (value.includes(target) || target.includes(value)));
+        });
+        if (modelOption) { selects[1].value = modelOption.value; selects[1].dispatchEvent(new Event('change', { bubbles: true })); }
+      }
       job.detectedType = selects[0]?.value || '';
       job.detectedModel = selects[1]?.value && selects[1].value !== 'SIN IDENTIFICAR' ? selects[1].value : '';
     }
@@ -5754,7 +5766,7 @@ container.setAttribute('data-darkreader-ignore', '');
         });
         if (lcApplySilentOcr(job,result)) {
           const equipment = job.detectedType ? ` · ${job.detectedType}${job.detectedModel ? `: ${job.detectedModel}` : ''}` : '';
-          showToast(`Escaneo aplicado${equipment}. Revisa el resultado.`, 'info');
+          showToast(`${result.engine==='OCR.Space'?'OCR en nube aplicado':'Escaneo aplicado'}${equipment}. Revisa el resultado.`, 'info');
         }
         else showToast('No pude leer una MAC/serie clara en esa etiqueta. Intenta con la foto del equipo girada para que el texto quede derecho y con la etiqueta completa.', 'warning');
       } catch { showToast('No se pudo leer esa imagen. Intenta seleccionar la foto otra vez.', 'warning'); }

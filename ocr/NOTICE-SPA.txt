@@ -1,0 +1,4 @@
+Spanish OCR model (tessdata_fast)
+Source: https://github.com/tesseract-ocr/tessdata_fast/
+Upstream copyright: Hewlett Packard Company; Google Inc.
+License: Apache-2.0. See LICENSE-CORE.txt.

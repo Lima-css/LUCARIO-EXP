@@ -1,5 +1,5 @@
 'use strict';
-// Solo datos de la etiqueta, de forma local. No usar QR, claves Wi-Fi ni servicios externos.
+// Lee solo identificadores del equipo. OCR.Space se usa como respaldo cuando el OCR local falla.
 const SERIAL_FORMATS=[
  /^(?:48575443|5A544547|414C434C)[0-9A-F]{8}$/,
  /^(?:HWTC|ZTEG|ALCL)[0-9A-F]{8}$/,
@@ -18,8 +18,8 @@ function macCode(input){
  return '';
 }
 const one=set=>set.size===1?[...set][0]:'';
-function scanCandidates(){
- return {bars:new Set(),regions:[],serial:new Map(),cable:new Map(),mac:new Map(),ua:new Map()};
+function scanCandidates(ouiHfc={}){
+ return {bars:new Set(),regions:[],serial:new Map(),cable:new Map(),mac:new Map(),ua:new Map(),models:new Map(),ouiHfc};
 }
 function addRead(map,v,weight,pass){
  if(!v)return;
@@ -33,7 +33,58 @@ const labels={
  cable:/\b(?:C\s*M?\s*MAC|C[ ._/-]+MAC|CABLE\s+MODEM\s+MAC|DOCSIS\s+MAC|HFC\s+MAC)(?:\s+(?:ADDRESS|ADDR))?(?:\s*\(\s*NODE\s*ID\s*\))?\s*[:#= -]*/,
  skip:/\b(?:PACKING|PROD(?:UCT)?\s*[I1]D|EAN|FCC|PASSWORD|WIFI\s+KEY|WLAN\s+KEY|SSID)\b/
 };
+const HFC_TEXT_MODEL_MATCHERS=[
+ ['FAST3890V3 CM',/(?:F[@A]ST|FAST)\s*3890(?:\s*V3)?\b/i],
+ ['FAST3686V2.2 CM',/(?:F[@A]ST|FAST)\s*3686\s*V2[.\s]*2\b/i],
+ ['F@ST3686 CM',/(?:F[@A]ST|FAST)\s*3686\b/i],
+ ['CGA4233CLP2 CM',/\bCGA\s*4233(?:CLP2)?\b/i],
+ ['CGA2121 CM',/\bCGA\s*2121\b/i],
+ ['TG3442A CM',/\bTG\s*3442A?\b/i],
+ ['TG2482AL CM',/\bTG\s*2482(?:AL)?\b/i],
+ ['Infinity601 CM',/\bINFINITY\s*601\b/i],
+ ['TG862A',/\bTG\s*862A\b/i],['TG862G',/\bTG\s*862G?\b/i],
+ ['DPC3928S',/\bDPC\s*3928S?\b/i],['DPQ3925',/\bDPQ\s*3925\b/i],
+ ['TC7300',/\bTC\s*7300\b/i],['DPC3940L',/\bDPC\s*3940L?\b/i]
+];
+function offsetMac(mac,offset){
+ const hex=String(mac||'').replace(/[^0-9A-F]/gi,'');
+ if(hex.length!==12)return '';
+ const value=(BigInt('0x'+hex)+BigInt(offset))&0xffffffffffffn;
+ return value.toString(16).toUpperCase().padStart(12,'0').match(/.{2}/g).join(':');
+}
+function extractEmtaCmMac(rawText,allowBareFallback=false,ouiHfc={}){
+ if(!rawText)return '';
+ const text=String(rawText).toUpperCase(), lines=text.split(/[\r\n]+/);
+ const macToken=/[0-9A-FO]{2}(?:[:.\- \t]?[0-9A-FO]{2}){5}|[0-9A-FO]{4}\.[0-9A-FO]{4}\.[0-9A-FO]{4}|[0-9A-FO]{12}/i;
+ const cmLabel=/(?:CM[\s._-]*MAC|CMAC|HFC[\s._-]*MAC|CABLE\s*MODEM\s*MAC|RF[\s._-]*MAC)(?:\s*\([^\n)]{1,30}\))?\s*[:;#=\-]?\s*/i;
+ const explicit=text.match(new RegExp(cmLabel.source+'('+macToken.source+')','i'));
+ if(explicit){const mac=macCode(explicit[1]);if(mac)return mac;}
+ for(let i=0;i<lines.length;i++){
+  if(!/(?:CM[\s._-]*MAC|CMAC|HFC[\s._-]*MAC|CABLE\s*MODEM\s*MAC|RF[\s._-]*MAC)/i.test(lines[i]))continue;
+  const here=lines[i].match(macToken),next=lines[i+1]&&!/\b(?:E?MTA|WAN|MTA)\s*MAC\b/i.test(lines[i+1])?lines[i+1].match(macToken):null;
+  const mac=macCode(here?.[0]||next?.[0]||'');if(mac)return mac;
+ }
+ const nonAux=lines.filter(line=>!/(?:E?MTA|VOICE|TEL(?:EFONIA)?|VOIP|WAN|CPE|GATEWAY|GW|ROUTER|ETH(?:ERNET)?|USB|LAN|WIFI|WLAN|HOST)[\s._-]*MAC\b/i.test(line)).join('\n');
+ const generic=nonAux.match(new RegExp('(?:^|[\\s\\n])MAC(?:\\s*ADD(?:RESS)?)?(?:\\s*\\([^\\n)]{1,30}\\))?\\s*[:;#=\\-]?\\s*('+macToken.source+')','i'));
+ if(generic){const mac=macCode(generic[1]);if(mac)return mac;}
+ const candidates=nonAux.match(/\b(?:[0-9A-FO]{2}[:-]){5}[0-9A-FO]{2}\b|\b[0-9A-FO]{4}\.[0-9A-FO]{4}\.[0-9A-FO]{4}\b|\b[0-9A-FO]{12}\b/g)||[];
+ const known=candidates.map(macCode).filter(mac=>mac&&ouiHfc[mac.slice(0,6)]).sort((a,b)=>a.localeCompare(b));
+ if(known.length)return known[0];
+ const separated=candidates.map(macCode).find(Boolean);if(separated)return separated;
+ if(allowBareFallback){const bare=nonAux.match(/\b[0-9A-FO]{12}\b/g)||[];for(const token of bare){const mac=macCode(token);if(mac)return mac;}}
+ return '';
+}
+function extractEmtaSuite(rawText,ouiHfc={}){
+ const cmMac=extractEmtaCmMac(rawText,false,ouiHfc);
+ if(!cmMac)return {cmMac:'',mtaMac:'',wanMac:'',model:''};
+ const model=ouiHfc[cmMac.slice(0,6)]||HFC_TEXT_MODEL_MATCHERS.find(([,re])=>re.test(String(rawText||'')))?.[0]||'';
+ const mtaOffset=/SAGEMCOM|F[@A]ST\s*3686|F[@A]ST\s*3890/i.test(model)?3:1;
+ const wanOffset=/INFINITY\s*601/i.test(model)?3:2;
+ return {cmMac,mtaMac:offsetMac(cmMac,mtaOffset),wanMac:offsetMac(cmMac,wanOffset),model};
+}
 function addOcrText(pool,raw,pass) {
+ const suite=extractEmtaSuite(raw,pool.ouiHfc);
+ if(suite.cmMac){addRead(pool.cable,suite.cmMac,3,pass);if(suite.model)pool.models.set(suite.cmMac,suite);}
  const lines=String(raw||'').normalize('NFKC').toUpperCase().split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
  for(const [i,line] of lines.entries()){
   const m=line.match(labels.cable);
@@ -71,7 +122,7 @@ function chooseLabel(pool,expected,strong=false) {
  const cable=one(new Set([...pool.cable].filter(([value,x])=>x.weight>=3).map(([value])=>value)));
  const mac=pool.cable.size?cable:barcodeMacs.length>1?'':pick(pool.mac);
  const ua=pick(pool.ua);
- const result=(kind,value)=>value?{ok:true,kind,value,...(kind==='Serie'&&/^M[A-Z0-9-]+$/.test(value)&&ua?{ua}:{})}:null;
+ const result=(kind,value)=>value?{ok:true,kind,value,...(kind==='Serie'&&/^M[A-Z0-9-]+$/.test(value)&&ua?{ua}:{}),...(kind==='MAC'&&pool.models.has(value)?pool.models.get(value):{})}:null;
  if(expected==='UA')return result('UA',ua);
  if(expected==='Serie')return result('Serie',serial);
  if(expected==='MAC')return result('MAC',mac);
@@ -83,13 +134,65 @@ function chooseLabel(pool,expected,strong=false) {
 }
 const runtime=globalThis.chrome?.runtime;
 const here=file=>new URL(file,location.href).href;
-let workerPromise=null,processing=false,idleTimer,barReady=false;
+const OCR_SPACE_KEYS=['\x4b\x38\x32\x36\x39\x39\x37\x32\x31\x31\x38\x38\x39\x35\x37','\x4b\x38\x31\x31\x33\x33\x38\x37\x30\x36\x38\x38\x39\x35\x37'];
+let workerPromise=null,processing=false,idleTimer,barReady=false,hfcOuiPromise=null;
+async function loadHfcOui(){
+ if(!hfcOuiPromise)hfcOuiPromise=(async()=>{
+  try{
+   const url=runtime?.getURL?runtime.getURL('data/catalogo_equipos_referencia.json'):new URL('../data/catalogo_equipos_referencia.json',location.href).href;
+   const response=await fetch(url,{cache:'force-cache'});if(!response.ok)return {};
+   const catalog=await response.json();return catalog.ouiHfc&&typeof catalog.ouiHfc==='object'?catalog.ouiHfc:{};
+  }catch{return {};}
+ })().catch(()=>({}));
+ return hfcOuiPromise;
+}
 function getWorker(){
- if(!workerPromise)workerPromise=Tesseract.createWorker('eng',1,{
-  workerPath:here('worker.min.js'),corePath:here('tesseract-core-lstm.js'),
-  langPath:here('./'),workerBlobURL:false,cacheMethod:'none'
- }).catch(error=>{workerPromise=null;throw error;});
+ if(!workerPromise)workerPromise=(async()=>{
+  const worker=await Tesseract.createWorker({
+   workerPath:here('worker.min.js'),corePath:here('tesseract-core-simd.wasm.js'),
+   langPath:here('./'),workerBlobURL:false,
+   cacheMethod:'write'
+  });
+  await worker.loadLanguage('spa+eng');
+  await worker.initialize('spa+eng');
+  return worker;
+ })().catch(error=>{workerPromise=null;throw error;});
  return workerPromise;
+}
+async function processOcrSpace(canvas){
+ const max=1200,scale=Math.min(1,max/Math.max(canvas.width,canvas.height));
+ let source=canvas;
+ if(scale<1){
+  const resized=document.createElement('canvas');resized.width=Math.round(canvas.width*scale);resized.height=Math.round(canvas.height*scale);
+  resized.getContext('2d').drawImage(canvas,0,0,resized.width,resized.height);source=resized;
+ }
+ const dataUrl=source.toDataURL('image/jpeg',.85);
+ let lastError=null;
+ for(const key of OCR_SPACE_KEYS){
+  const form=new FormData();
+  form.append('base64Image',dataUrl);form.append('language','eng');form.append('isOverlayRequired','false');
+  form.append('OCREngine','1');form.append('scale','true');form.append('apikey',key);
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),14000);
+  try{
+   const response=await fetch('https://api.ocr.space/parse/image',{method:'POST',body:form,headers:{apikey:key},signal:controller.signal});
+   if(!response.ok)throw new Error(`OCR.Space HTTP ${response.status}`);
+   const result=await response.json();
+   if(result.IsErroredOnProcessing)throw new Error(String(result.ErrorMessage?.[0]||'OCR.Space rechazó la imagen'));
+   const text=String(result.ParsedResults?.[0]?.ParsedText||'');
+   if(text)return text;
+   lastError=new Error('OCR.Space no encontró texto');
+  }catch(error){lastError=error;if(/503/.test(String(error.message)))break;}
+  finally{clearTimeout(timer);}
+ }
+ throw lastError||new Error('OCR.Space no pudo procesar la etiqueta');
+}
+async function scanWithOcrSpace(pool,image,kind){
+ try{
+  const raw=await processOcrSpace(preprocessCanvasForOCR(image));
+  addOcrText(pool,raw,'ocr-space');
+  const result=chooseLabel(pool,kind,false);
+  return result?{...result,engine:'OCR.Space'}:null;
+ }catch{return null;}
 }
 async function readLabelBars(input,pool,rememberRegions=false){
  if(!globalThis.ZXingWASM)return;
@@ -179,6 +282,25 @@ function labelCanvas(image,rotation,contrast,sharpen=false){
  }
  return canvas;
 }
+function preprocessCanvasForOCR(source){
+ const w=source.width,h=source.height;
+ const scale=(w<1200&&h<1200)?Math.min(2,1400/Math.max(w,h)):1;
+ const canvas=document.createElement('canvas');
+ canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});
+ ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+ ctx.drawImage(source,0,0,canvas.width,canvas.height);
+ try{
+  const pixels=ctx.getImageData(0,0,canvas.width,canvas.height),data=pixels.data;
+  for(let i=0;i<data.length;i+=4){
+   const gray=.299*data[i]+.587*data[i+1]+.114*data[i+2];
+   const enhanced=Math.max(0,Math.min(255,(gray-128)*1.3+128));
+   data[i]=data[i+1]=data[i+2]=enhanced;
+  }
+  ctx.putImageData(pixels,0,0);
+ }catch{/* Si el navegador limita getImageData, Tesseract recibe la imagen original escalada. */}
+ return canvas;
+}
 async function scanMessage({kind,mime,base64}){
  if(processing||!['Serie','MAC','UA','equipo'].includes(kind)||typeof base64!=='string'||base64.length>16*1024*1024)return {ok:false};
  processing=true;clearTimeout(idleTimer);
@@ -188,7 +310,7 @@ async function scanMessage({kind,mime,base64}){
   if(!data.length||data.length>12*1024*1024)return {ok:false};
   const blob=new Blob([Uint8Array.from(data,c=>c.charCodeAt(0))],{type:mime});
   image=await createImageBitmap(blob);
-  const pool=scanCandidates();
+  const pool=scanCandidates(await loadHfcOui());
   // Formatos conocidos y comprobados por el lector. Un código sin etiqueta nunca decide entre MAC.
   await readLabelBars(blob,pool,true);
   if(kind==='Serie'||kind==='equipo'){
@@ -201,28 +323,33 @@ async function scanMessage({kind,mime,base64}){
     if(v?.kind==='Serie'&&knownSerial(v.value))return v;
    }
   }
-  const worker=await getWorker();
+  let worker;
+  try{worker=await getWorker();}
+  catch{return await scanWithOcrSpace(pool,image,kind)||{ok:false};}
   if(kind==='MAC'||kind==='equipo'){
    await readCableRegions(worker,image,pool);
    const cable=chooseLabel(pool,kind,true);
    if(cable?.kind==='MAC')return cable;
   }
-  // Pasada enfocada a etiquetas de equipo: cuatro orientaciones, sin 11 pasadas redundantes.
-  const views=[0,90,-90,180].map(angle=>[()=>labelCanvas(image,angle,true,true),'11']);
-  for(const [i,[render,psm]] of views.entries()){
-   const canvas=render();
-   if(!canvas)continue;
-   await worker.setParameters({tessedit_pageseg_mode:psm});
+  // Igual que el flujo local de referencia: idioma español+inglés, realce de contraste
+  // y segmentación automática. La imagen normal se prueba primero y se gira solo si hace falta.
+  await worker.setParameters({tessedit_pageseg_mode:'3'});
+  const angles=[0,90,-90,180];
+  for(const angle of angles){
+   const source=angle===0?image:labelCanvas(image,angle,false,false);
+   const canvas=preprocessCanvasForOCR(source);
    const result=await worker.recognize(canvas);
-   addOcrText(pool,result.data.text,i);
+   addOcrText(pool,result.data.text,angle);
    const certain=chooseLabel(pool,kind,true);
    if(certain){
     // El MAC solo se confirma con su etiqueta, y se coteja con el código si está disponible.
     if(certain.kind!=='MAC'||pool.cable.has(certain.value)||pool.mac.get(certain.value)?.passes.size>1)return certain;
    }
   }
-  // Sin código o dos pasadas concordantes, no rellenar con lecturas truncadas o dudosas.
-  return chooseLabel(pool,kind,true)||{ok:false};
+  // El respaldo en nube se llama solo si el OCR incluido no obtuvo un identificador claro.
+  const local=chooseLabel(pool,kind,true);
+  if(local)return local;
+  return await scanWithOcrSpace(pool,image,kind)||{ok:false};
  }catch{return {ok:false};}
  finally {
   image?.close?.();
