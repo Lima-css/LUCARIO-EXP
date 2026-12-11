@@ -22,7 +22,7 @@ const serialBase='(?:[A-Z0-9][A-Z0-9-]{6,22})';
 const labels={
  specific:/^\s*(?:(?:[DSG]\s*)?[-./]\s*S\s*[/.-]?\s*N|(?:GPON|STB|ONT)\s*(?:S\s*[/.-]?\s*N|SERIAL(?:\s+(?:NUMBER|NO\.?))?)|N[UÚ]MERO\s+DE\s+SER[IL]E|SERIE(?:\s+ONT)?)\b/,
  normal:/^\s*(?:S\s*[/.-]?\s*N|SERIAL(?:\s+(?:NUMBER|NO\.?))?)\b/,
- cable:/\b(?:C\s*M\s*MAC|C[ ._-]+MAC|CABLE\s+MODEM\s+MAC|DOCSIS\s+MAC|HFC\s+MAC)(?:\s*\(\s*NODE\s*ID\s*\))?\s*[:#= -]*/,
+ cable:/\b(?:C\s*M\s*MAC|C[ ._/-]+MAC|CABLE\s+MODEM\s+MAC|DOCSIS\s+MAC|HFC\s+MAC)(?:\s+(?:ADDRESS|ADDR))?(?:\s*\(\s*NODE\s*ID\s*\))?\s*[:#= -]*/,
  skip:/\b(?:PACKING|PROD(?:UCT)?\s*[I1]D|EAN|FCC|PASSWORD|WIFI\s+KEY|WLAN\s+KEY|SSID)\b/
 };
 function addOcrText(pool,raw,pass) {

@@ -2769,9 +2769,10 @@
   function updateGreetingPauseUI() {
     const button = document.getElementById('lc-btn-greeting-pause');
     if (!button) return;
-    button.textContent = isGreetingPaused ? 'Saludo pausado' : 'Pausar saludo';
+    button.textContent = isGreetingPaused ? '▶' : '⏸';
     button.setAttribute('aria-pressed', String(isGreetingPaused));
-    button.title = isGreetingPaused ? 'Reanudar saludo automático' : 'Pausar solo el saludo automático';
+    button.setAttribute('aria-label', isGreetingPaused ? 'Reanudar saludo automático' : 'Pausar saludo automático');
+    button.title = isGreetingPaused ? 'Reanudar saludo automático' : 'Pausar saludo automático';
   }
 
   function pauseScanner() {
@@ -4664,7 +4665,7 @@
       type.onchange = () => { pinned = !!type.value; update(); };
       remove.onclick = () => { row.remove(); if (!rows.children.length) addRow(); };
       if (allowOcr) {
-        const scan=document.createElement('button');scan.type='button';scan.className='lc-template-ocr';scan.textContent='🎯 Escanear equipo';scan.setAttribute('aria-pressed','false');scan.title='Selecciona una foto del chat (Esc para cancelar)';
+        const scan=document.createElement('button');scan.type='button';scan.className='lc-template-ocr';scan.textContent='🎯';scan.setAttribute('aria-label','Escanear equipo');scan.setAttribute('aria-pressed','false');scan.title='Escanear equipo: selecciona la foto del chat (Esc para cancelar)';
         scan.onclick=()=>lcOpenOcr(serial,type.value==='EMTA'?'MAC':type.value?'Serie':'equipo',ua,scan);row.append(scan);
       }
       rows.append(row);
@@ -5230,8 +5231,8 @@ container.setAttribute('data-darkreader-ignore', '');
           <span class="lc-title-text">LUCARIO - EXP</span>
         </div>
         <div class="lc-actions">
+          <button id="lc-btn-greeting-pause" class="lc-btn-greeting-pause" type="button" aria-label="Pausar saludo automático" aria-pressed="false" title="Pausar saludo automático">⏸</button>
           <button id="lc-btn-disable-tab" class="lc-btn-disable-tab" title="Activo / No activo en esta pestaña">Activo</button>
-          <button id="lc-btn-greeting-pause" class="lc-btn-greeting-pause" type="button" aria-pressed="false">Pausar saludo</button>
           <button id="lc-btn-collapse" class="lc-btn-icon" title="Minimizar">–</button>
         </div>
       </div>
@@ -5652,19 +5653,20 @@ container.setAttribute('data-darkreader-ignore', '');
   }
 
   function lcApplySilentOcr(job, result) {
-    if (!lcOcrCurrent(job) || !result?.ok) return;
+    if (!lcOcrCurrent(job) || !result?.ok) return false;
     const { kind, value } = result;
     if (!['Serie', 'MAC', 'UA'].includes(kind) || (job.kind !== 'equipo' && job.kind !== kind) ||
-        (kind === 'UA' && job.kind !== 'UA') || typeof value !== 'string' || !/^[A-Z0-9:-]{7,24}$/.test(value)) return;
+        (kind === 'UA' && job.kind !== 'UA') || typeof value !== 'string' || !/^[A-Z0-9:-]{7,24}$/.test(value)) return false;
     const id = authIdentifier(value);
     const chosen = kind === 'MAC' ? formattedCableMac(id) : id;
-    if (!chosen || (kind === 'UA' && !/^\d{7,18}$/.test(chosen))) return;
+    if (!chosen || (kind === 'UA' && !/^\d{7,18}$/.test(chosen))) return false;
     job.input.value = chosen;
     job.input.dispatchEvent(new Event('input', { bubbles: true }));
     if (kind === 'Serie' && job.ua?.isConnected && !job.ua.hidden && !job.ua.value && /^\d{7,18}$/.test(result.ua || '')) {
       job.ua.value = String(result.ua);
       job.ua.dispatchEvent(new Event('input', { bubbles: true }));
     }
+    return true;
   }
 
   function lcOpenOcr(input, kind, ua, button) {
@@ -5713,8 +5715,9 @@ container.setAttribute('data-darkreader-ignore', '');
         const result = await chrome.runtime.sendMessage({
           action: 'lcScanChatPhoto', mime: photo.type, base64, kind: job.kind
         });
-        lcApplySilentOcr(job, result);
-      } catch { /* Sin interferir con Laraigo ni escribir datos dudosos. */ }
+        if (lcApplySilentOcr(job, result)) showToast('Escaneo aplicado. Revisa el tipo y modelo del equipo.', 'info');
+        else showToast('No pude identificar una MAC o serie válida. Prueba con una foto más clara y completa.', 'warning');
+      } catch { showToast('No se pudo leer esa imagen. Intenta seleccionar la foto otra vez.', 'warning'); }
       finally { lcStopOcr(job); }
     }, { capture: true, signal });
   }
@@ -5895,7 +5898,7 @@ container.setAttribute('data-darkreader-ignore', '');
       const title=document.createElement('label');const field=document.createElement('input');field.className='lc-auth-input';field.id='lc-fill-'+index;field.autocomplete='off';field.value=typeof localDraft[index]==='string'?localDraft[index]:parts[2];
       title.htmlFor=field.id;title.textContent=label;row.append(title,field);host.append(row);
       if(/SERIE|MAC|\bONT\b|\bUA\b/i.test(label)){
-        const scan=document.createElement('button');scan.type='button';scan.className='lc-template-ocr';scan.textContent='🎯 Escanear equipo';scan.setAttribute('aria-pressed','false');scan.title='Selecciona una foto del chat (Esc para cancelar)';
+        const scan=document.createElement('button');scan.type='button';scan.className='lc-template-ocr';scan.textContent='🎯';scan.setAttribute('aria-label','Escanear equipo');scan.setAttribute('aria-pressed','false');scan.title='Escanear equipo: selecciona la foto del chat (Esc para cancelar)';
         scan.onclick=()=>lcOpenOcr(field,/mac/i.test(label)?'MAC':/\bua\b/i.test(label)?'UA':'Serie',null,scan);row.append(scan);
       }
       lcModes.entries.push({index,label,state:()=>field.value,get:()=>/\b(?:REPETIDOR|MESH)\b/i.test(label) ? lcRepeaterFieldText(field.value) : field.value.trim()});

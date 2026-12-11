@@ -1426,10 +1426,11 @@ body.lc-ocr-picking img {cursor:crosshair!important;}
   min-height: 24px;
 }
 #lc-auth-modal {max-height:65vh;overflow-y:auto}
-#lc-auth-modal .lc-auth-equipment-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;padding:6px 0;border-bottom:1px solid #38516a}
+#lc-auth-modal .lc-auth-equipment-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px;padding:6px 0;border-bottom:1px solid #38516a}
 #lc-auth-modal .lc-auth-equipment-row input,#lc-auth-modal .lc-auth-equipment-row select {grid-column:1/-1;min-width:0;width:100%;box-sizing:border-box}
-#lc-auth-modal .lc-auth-equipment-row > button {grid-column:1/-1}
+#lc-auth-modal .lc-auth-equipment-row > button {grid-column:auto;min-width:0;min-height:28px;padding:4px 6px}
 #lc-auth-modal .lc-auth-equipment-row button,#lc-auth-modal .lc-auth-equipment-add {background:#20384c;color:white;border:1px solid #52718b;border-radius:6px;cursor:pointer}
+#lc-auth-modal .lc-auth-equipment-row .lc-template-ocr {font-size:16px;line-height:1;padding:3px}
 #lc-auth-modal .lc-auth-equipment-add {margin:5px 0;padding:4px 8px}
 #lc-auth-modal .lc-auth-equipment-row [hidden]{display:none!important}
 
@@ -1682,9 +1683,15 @@ img.lc-ocr-photo-highlight{outline:2px solid #8ee8ff!important;outline-offset:2p
 #lucario-container .lc-actions { gap: 4px; }
 #lucario-container .lc-btn-disable-tab { padding: 4px 7px; font-size: 10px; }
 #lucario-container .lc-btn-icon { width: 25px; height: 25px; }
-#lucario-container .lc-btn-greeting-pause { padding: 4px 6px; font-size: 9px; white-space: nowrap; border-radius: 7px; border: 1px solid var(--c-stroke); background: var(--c-card); color: var(--c-text); cursor: pointer; }
+#lucario-container .lc-btn-greeting-pause { width: 22px; height: 22px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; line-height: 1; border-radius: 50%; border: 1px solid var(--c-stroke); background: var(--c-card); color: var(--c-text); cursor: pointer; }
 #lucario-container .lc-btn-greeting-pause[aria-pressed="true"] { border-color: var(--c-warn); color: var(--c-warn); }
 #lucario-container.lucario-widget:not(.lc-cube-mode) > .lc-body:not(.lc-collapsed) { padding: 8px; }
+#lucario-container .shy-head { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 5px; min-width: 0; }
+#lucario-container .shy-head-right { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 24px; gap: 3px; min-width: 0; }
+#lucario-container .shy-head-right .shy-ticket { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; padding: 2px 3px; font-size: 9px; }
+#lucario-container .shy-head-right .lc-gear { width: 24px; height: 24px; }
+#lc-auth-modal .lc-auth-equipment-row .lc-template-ocr,
+#lc-template-assist .lc-auth-equipment-row .lc-template-ocr { min-width: 0; padding: 3px; font-size: 16px; line-height: 1; }
 
 /* ---------- Herramientas: tres botones parejos ---------- */
 #lucario-container .lc-tool-row { gap: 8px; padding: 0 0 12px; }
