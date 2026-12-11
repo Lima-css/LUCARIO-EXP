@@ -3983,14 +3983,8 @@
     traslado: ['TICKET: {TICKET}', TPL_HEAD + 'TRASLADO EXTERNO', 'EQUIPOS ACTIVADOS: ', '', 'ESTADO:  ACTIVADO', TPL_WHO].join('\n'),
     traslado_interno: ['TICKET: {TICKET}', TPL_HEAD + 'TRASLADO INTERNO', 'EQUIPOS ACTIVADOS: ', '', 'ESTADO:  ACTIVADO', TPL_WHO].join('\n'),
     desactivacion_mesh: ['TICKET: {TICKET}', TPL_HEAD + 'DESACTIVACION MESH', 'SERIE REPETIDOR: ', 'ESTADO: ATENDIDO', TPL_WHO].join('\n'),
-    cintillo_hfc: ['TICKET: {TICKET}', TPL_HEAD + 'CONSULTA DE CINTILLOS HFC', 'PLANO: ',
-      'TAP #1: ', 'BORNE TAP #1: ', 'ESTADO TAP #1: ', 'CINTILLOS TAP #1: ',
-      'TAP #2: ', 'BORNE TAP #2: ', 'ESTADO TAP #2: ', 'CINTILLOS TAP #2: ',
-      'TAP #3: ', 'BORNE TAP #3: ', 'ESTADO TAP #3: ', 'CINTILLOS TAP #3: ', TPL_WHO].join('\n'),
-    cintillo_ftth: ['TICKET: {TICKET}', TPL_HEAD + 'CONSULTA DE CINTILLOS FTTH', 'PLANO: ',
-      'FAT #1: ', 'ESTADO FAT #1: ', 'CINTILLOS FAT #1: ',
-      'FAT #2: ', 'ESTADO FAT #2: ', 'CINTILLOS FAT #2: ',
-      'FAT #3: ', 'ESTADO FAT #3: ', 'CINTILLOS FAT #3: ', TPL_WHO].join('\n'),
+    cintillo_hfc: ['TICKET: {TICKET}', TPL_HEAD + 'CONSULTA DE CINTILLOS HFC', 'PLANO: ', 'DETALLE CINTILLOS: ', TPL_WHO].join('\n'),
+    cintillo_ftth: ['TICKET: {TICKET}', TPL_HEAD + 'CONSULTA DE CINTILLOS FTTH', 'PLANO: ', 'DETALLE CINTILLOS: ', TPL_WHO].join('\n'),
 
     // ---- Derivación a PEXT · FTTH ----
     pext_ftth_sin: [
@@ -4134,28 +4128,34 @@
   // "Cambio de plan/equipo", "Traslado" y "Mesh" no se aceptan como
   // submotivos independientes para generar plantillas.
   function tplKeyFromText(sub, servicio, full) {
-    if (!sub) return null;
+    const intent = `${sub||''} ${servicio||''}`;
+    if (!intent.trim()) return null;
     const kind = tplServiceKind(servicio);
 
-    if (/reenvio/.test(sub)) return 'reenvio';
-    if (/(?:generar|generacion)(?:\s+de)?(?:\s+sot)?\s+(?:mantto|manto|mantenimiento)/.test(sub)) return 'mantto';
-    if (/derivacion\s+(?:a\s+)?pext|derivacion\s+a\s+planta\s+externa/.test(sub)) {
+    if (/reenvio/.test(intent)) return 'reenvio';
+    if (/cambio\s+de\s+plan/.test(intent)) return 'plan';
+    if (/cambio\s+de\s+equipo/.test(intent)) return 'equipo';
+    if (/traslado\s+interno/.test(intent)) return 'traslado_interno';
+    if (/traslado\s+externo|traslado/.test(intent)) return 'traslado';
+    if (/registro\s+(?:de\s+)?equipo/.test(intent)) return 'registro';
+    if (/(?:generar|generacion)(?:\s+de)?(?:\s+sot)?\s+(?:mantto|manto|mantenimiento)/.test(intent)) return 'mantto';
+    if (/derivacion\s+(?:a\s+)?pext|derivacion\s+a\s+planta\s+externa/.test(intent)) {
       const tech = tplTech(servicio, sub, full);
       return tech ? 'pext_' + tech : 'pext_?';
     }
-    if (/consulta\s+de\s+cintillos?/.test(sub)) {
+    if (/consulta\s+de\s+cintillos?/.test(intent)) {
       const tech = tplTech(servicio, sub, full);
       if (tech === 'hfc') return 'cintillo_hfc';
       if (tech === 'ftth') return 'cintillo_ftth';
       return 'cintillo_?';
     }
-    if (/registro\s+(?:de\s+)?(?:mesh|medh|repetidor(?:es)?)/.test(sub)) {
+    if (/registro\s+(?:de\s+)?(?:mesh|medh|repetidor(?:es)?)/.test(intent)) {
       if (kind === 'baja_accesorio') return 'desactivacion_mesh';
       // Registro de Mesh / Repetidor identifica la categoría incluso si
       // el campo Servicio usa un nombre diferente al de ENTREGA MESH.
       return 'mesh';
     }
-    if (/activaciones?/.test(sub)) {
+    if (/activaciones?|instalacion(?:es)?/.test(intent)) {
       switch (kind) {
         case 'plan': return 'plan';
         case 'equipo': return 'equipo';
@@ -4167,6 +4167,7 @@
         default: return 'activacion';
       }
     }
+    if (kind) return ({entrega_mesh:'mesh',accesorio:'mesh',baja_accesorio:'desactivacion_mesh'})[kind]||kind;
     return null;
   }
 
@@ -5339,7 +5340,7 @@ container.setAttribute('data-darkreader-ignore', '');
           <section id="lc-template-assist" hidden>
             <label class="shy-label" for="lc-template-mode">Modo de plantilla</label>
             <select class="tpl-select" id="lc-template-mode"><option value="simple">Solo plantilla</option><option value="fields">Autocompletado</option></select>
-            <div id="lc-template-fallback-wrap" hidden><label class="shy-label" for="lc-template-fallback">Tipo de gestión</label><select class="tpl-select" id="lc-template-fallback"></select></div>
+            <div id="lc-template-fallback-wrap"><label class="shy-label" for="lc-template-fallback">Plantilla / motivo</label><select class="tpl-select" id="lc-template-fallback"><option value="">Usar motivo detectado automáticamente</option></select><small class="lc-template-detected" id="lc-template-detected" aria-live="polite"></small></div>
             <div id="lc-template-fields" hidden></div>
           </section>
 
@@ -5555,6 +5556,7 @@ container.setAttribute('data-darkreader-ignore', '');
   }
   function tplResolvedKey(f) {
     if(!f)return null;
+    if(TPL_DEFS.some(x=>x.key===f.lcLocalTemplate))return f.lcLocalTemplate;
     const detected=tplDetect(f.ticketnum);
     if(Object.hasOwn(TPL_DEFAULTS,detected||''))return detected;
     if(detected==='pext_ftth'||detected==='pext_hfc'||detected==='pext_?'){
@@ -5732,7 +5734,7 @@ container.setAttribute('data-darkreader-ignore', '');
       if(e.optional && omit.has(e.optional)) {
         skip.add(e.index);
         if(e.index+1<lines.length && !lines[e.index+1].trim())skip.add(e.index+1);
-      } else if(values[i]) out[e.index]=e.label+':'+(e.equipment?'\n':' ')+values[i];
+      } else if(values[i]) out[e.index]=e.multiline?values[i]:e.label+':'+(e.equipment?'\n':' ')+values[i];
       else skip.add(e.index);
     });
     return out.filter((line,i)=>!skip.has(i)&&line.trim()).join('\n');
@@ -5744,13 +5746,18 @@ container.setAttribute('data-darkreader-ignore', '');
     if(!visible){lcModes.rendered='';host.replaceChildren();return;}
     const auto=tplDetect(f.ticketnum);
     const wrap=document.getElementById('lc-template-fallback-wrap'), pick=document.getElementById('lc-template-fallback');
-    const needs=!auto||auto==='cintillo_?';
-    wrap.hidden=!needs;
-    if(needs){const signature=auto||'any';if(pick.dataset.group!==signature){
-      pick.dataset.group=signature;pick.replaceChildren(new Option('Selecciona una gestión…',''));
-      for(const item of TPL_DEFS.filter(x=>auto!=='cintillo_?'||x.key.startsWith('cintillo_')))pick.add(new Option(item.label,item.key));
-    } if(document.activeElement!==pick)pick.value=f.lcLocalTemplate||'';}
-    if(!needs&&f.lcLocalTemplate){f.lcLocalTemplate=null;}
+    const detectedLabel=TPL_DEFS.find(x=>x.key===auto)?.label || (String(auto||'').startsWith('pext_')?'Derivación PEXT (elige subtipo)':'Sin motivo detectado');
+    const status=document.getElementById('lc-template-detected');
+    if(status)status.textContent=`Detectado: ${detectedLabel}`;
+    wrap.hidden=false;
+    if(pick.dataset.ready!=='true'){
+      pick.replaceChildren(new Option('Usar motivo detectado automáticamente',''));
+      const groups=[['Operaciones',TPL_DEFS.filter(x=>!x.key.startsWith('pext_')&&x.key!=='mantto')],['Derivaciones PEXT',TPL_DEFS.filter(x=>x.key.startsWith('pext_'))],['Mantenimiento',TPL_DEFS.filter(x=>x.key==='mantto')]];
+      for(const [name,list] of groups){const optgroup=document.createElement('optgroup');optgroup.label=name;for(const item of list)optgroup.append(new Option(item.label,item.key));pick.append(optgroup);}
+      pick.dataset.ready='true';
+    }
+    const defaultPick=Object.hasOwn(TPL_DEFAULTS,auto||'')?auto:(auto?.startsWith('pext_')&&f.pextType?f.pextType:'');
+    if(document.activeElement!==pick)pick.value=f.lcLocalTemplate||defaultPick;
     const mode=document.getElementById('lc-template-mode');
     if(document.activeElement!==mode)mode.value=lcModes.mode;
     const key=tplResolvedKey(f);
@@ -5777,6 +5784,66 @@ container.setAttribute('data-darkreader-ignore', '');
     const base=tplBuild(key,f.ticketnum,tplGetName(),key.startsWith('pext_ftth_')||key==='mantto'?tplCollectText(f.ticketnum):'');
     const lines=base.split('\n'); const localDraft=f.lcFieldDrafts?.[key]||{};
     const catalog=lcModes.catalog;
+    if(key==='cintillo_hfc'||key==='cintillo_ftth'){
+      const isHfc=key==='cintillo_hfc', planoIndex=lines.findIndex(x=>/^PLANO:/i.test(x)), detailIndex=lines.findIndex(x=>/^DETALLE CINTILLOS:/i.test(x));
+      const planoRow=document.createElement('div');planoRow.className='lc-template-field';
+      const planoLabel=document.createElement('label');planoLabel.textContent='PLANO';
+      const planoInput=document.createElement('input');planoInput.className='lc-auth-input';planoInput.autocomplete='off';planoInput.value=typeof localDraft[planoIndex]==='string'?localDraft[planoIndex]:lines[planoIndex]?.split(':').slice(1).join(':').trim()||'';
+      planoRow.append(planoLabel,planoInput);host.append(planoRow);
+      const title=document.createElement('div');title.className='lc-template-field';title.textContent=isHfc?'TAP Y BORNE':'FAT';host.append(title);
+      const itemsHost=document.createElement('div');itemsHost.className='lc-cintillo-items';host.append(itemsHost);
+      const oldItems=localDraft[detailIndex]?.items;
+      const items=Array.isArray(oldItems)&&oldItems.length?oldItems.map(x=>({...x,numero:String(x.numero||''),borne:String(x.borne||''),status:x.status==='no_saturado'?'no_saturado':'saturado',cintillos:Array.isArray(x.cintillos)?x.cintillos.map(v=>String(v||'')):[]})):[{numero:'',borne:'',status:'saturado',cintillos:[]}];
+      const updateCintDraft=()=>{
+        if(!activeForm())return;
+        f.lcFieldDrafts||={};f.lcFieldDrafts[key]||={};
+        f.lcFieldDrafts[key][planoIndex]=planoInput.value;
+        f.lcFieldDrafts[key][detailIndex]={items:items.map(x=>({...x,cintillos:x.cintillos.slice()}))};
+        f.updated=Date.now();shySave();lcRenderToaEquipment(lcToa.sot,lcToa.result,lcToa.busy);
+      };
+      planoInput.oninput=updateCintDraft;
+      const renderCintItems=()=>{
+        itemsHost.replaceChildren();
+        items.forEach((item,i)=>{
+          const card=document.createElement('fieldset');card.className='lc-cintillo-item';
+          const legend=document.createElement('legend');legend.textContent=`${isHfc?'TAP':'FAT'} #${i+1}`;card.append(legend);
+          const number=document.createElement('input');number.className='lc-auth-input';number.placeholder=isHfc?'Número de TAP':'Número de FAT';number.value=item.numero||'';
+          const numberLabel=document.createElement('label');numberLabel.textContent=isHfc?'TAP':'FAT';card.append(numberLabel,number);
+          let borne=null;
+          if(isHfc){const borneLabel=document.createElement('label');borneLabel.textContent='Borne';borne=document.createElement('input');borne.className='lc-auth-input';borne.placeholder='Número de borne';borne.value=item.borne||'';card.append(borneLabel,borne);}
+          const statusLabel=document.createElement('label');statusLabel.textContent='Estado';const status=document.createElement('select');status.className='tpl-select';
+          status.add(new Option('Saturado','saturado'));status.add(new Option('No saturado','no_saturado'));status.value=item.status==='no_saturado'?'no_saturado':'saturado';card.append(statusLabel,status);
+          const cintWrap=document.createElement('div');cintWrap.className='lc-cintillo-values';cintWrap.hidden=status.value==='saturado';
+          const cintList=document.createElement('div');cintWrap.append(cintList);
+          const renderCints=()=>{cintList.replaceChildren();item.cintillos.forEach((value,j)=>{
+            const row=document.createElement('div');row.className='lc-cintillo-value-row';const input=document.createElement('input');input.className='lc-auth-input';input.placeholder='Número de cintillo';input.value=value;
+            const remove=document.createElement('button');remove.type='button';remove.className='lc-cintillo-remove';remove.textContent='×';remove.title='Quitar cintillo';
+            input.oninput=()=>{item.cintillos[j]=input.value;updateCintDraft();};remove.onclick=()=>{item.cintillos.splice(j,1);renderCints();updateCintDraft();};row.append(input,remove);cintList.append(row);
+          });};renderCints();
+          const addCint=document.createElement('button');addCint.type='button';addCint.className='lc-template-ocr';addCint.textContent='+ Agregar cintillo';addCint.onclick=()=>{item.cintillos.push('');renderCints();updateCintDraft();};cintWrap.append(addCint);card.append(cintWrap);
+          const removeItem=document.createElement('button');removeItem.type='button';removeItem.className='lc-cintillo-remove-item';removeItem.textContent='Quitar '+(isHfc?'TAP':'FAT');removeItem.disabled=items.length===1;removeItem.onclick=()=>{items.splice(i,1);renderCintItems();updateCintDraft();};card.append(removeItem);
+          number.oninput=()=>{item.numero=number.value;updateCintDraft();};if(borne)borne.oninput=()=>{item.borne=borne.value;updateCintDraft();};
+          status.onchange=()=>{item.status=status.value;cintWrap.hidden=status.value==='saturado';updateCintDraft();};
+          itemsHost.append(card);
+        });
+      };
+      renderCintItems();
+      const addItem=document.createElement('button');addItem.type='button';addItem.className='lc-template-ocr';addItem.textContent=`+ Agregar ${isHfc?'TAP':'FAT'}`;addItem.onclick=()=>{items.push({numero:'',borne:'',status:'saturado',cintillos:[]});renderCintItems();updateCintDraft();};host.append(addItem);
+      lcModes.entries.push({index:planoIndex,label:'PLANO',state:()=>planoInput.value,get:()=>planoInput.value.trim()});
+      lcModes.entries.push({index:detailIndex,label:'',multiline:true,state:()=>({items:items.map(x=>({...x,cintillos:x.cintillos.slice()}))}),get:()=>items.filter(x=>x.numero.trim()||x.borne.trim()||x.cintillos.some(c=>c.trim())).map(x=>{
+        const number=x.numero.trim()||'?';const c=x.cintillos.map(v=>v.trim()).filter(Boolean).join(' / ')||'—';
+        if(isHfc)return `TAP #${number}${x.borne.trim()?` X ${x.borne.trim()}`:''} ${x.status==='no_saturado'?`NO SATURADO / ${c}`:'SATURADO'}`;
+        return `FAT #${number} ${x.status==='no_saturado'?`NO SATURADO / ${c}`:'SATURADO'}`;
+      }).join('\n')});
+      const apply=document.createElement('button');apply.type='button';apply.className='shy-btn lc-tpl-apply';apply.textContent='Aplicar campos a la plantilla';
+      apply.onclick=()=>{
+        if(!activeForm())return;
+        const values=lcModes.entries.map(e=>e.get());
+        if(f.obsEdited&&String(f.obs||'').trim()&&!window.confirm('¿Reemplazar el texto editado por esta plantilla?'))return;
+        const obs=document.getElementById('shy-obs');obs.value=lcPlanText(lines,lcModes.entries,values,new Set());obs.dispatchEvent(new Event('input',{bubbles:true}));
+        showToast('Plantilla completada. No se ha enviado.','info');
+      };host.append(apply);return;
+    }
     lines.forEach((line,index)=>{
       const parts=line.match(/^([^:]{2,45}):\s*(.*)$/);
       if(!parts||/^(?:N\. TICKET|TICKET|REALIZADO POR|ESTADO|CONFORMIDAD)$/i.test(parts[1]))return;
@@ -5863,12 +5930,11 @@ container.setAttribute('data-darkreader-ignore', '');
     id('lc-toa-equipment-prepare').onclick=lcPrepareFromToa;
     id('lc-template-fallback').onchange=e=>{
       const f=locate();if(!lcCanEditFields(f))return;
-      const auto=tplDetect(f.ticketnum);if(auto&&auto!=='cintillo_?')return;
       const old=f.lcLocalTemplate||'';
       if(f.obsEdited&&String(f.obs||'').trim()&&!window.confirm('¿Cambiar la gestión y reemplazar el texto editado?')){e.target.value=old;return;}
-      if(e.target.value){f.obsEdited=false;f.obsAuto=true;}
-      else if(f.obsAuto&&!f.obsEdited){f.obs='';f.obsDirty=true;shySaveDraft(f);}
-      f.lcLocalTemplate=e.target.value||null;f.updated=Date.now();shySave();shyRender();
+      f.obsEdited=false;f.obsAuto=true;
+      f.lcLocalTemplate=e.target.value||null;f.updated=Date.now();
+      tplAutoFill(f);shySave();shyRender();
     };
     const panel=id('lc-sac-panel'), toggle=id('lc-sac-toggle'), serial=id('lc-sac-serial'), filter=id('lc-sac-filter'), submit=id('lc-sac-search');
     let rows=[], sequence=0, position=null, drag=null;
