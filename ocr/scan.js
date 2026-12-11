@@ -136,7 +136,7 @@ function addOcrText(pool,raw,pass,emtaHint=false) {
   const value=text.match(new RegExp('^('+serialBase+')(?![A-Z0-9-])'))?.[1]||'';
   // Los formatos conocidos tienen longitud exacta; no insertar un prefijo incompleto.
   const allowGeneric=value&&/\d/.test(value)&&!macCode(value)&&!/^(?:HWTC|ZTEG|ALCL|ZTEATV|ZTEY|GZ|48575443|5A544547)/.test(value);
-  if(label&&allowGeneric&&!(labels.skip.test(lines[i-1]||'')&&!labels.specific.test(line))){addRead(pool.serial,value,2,pass);if(device.model)pool.models.set(value,device);}
+  if(label&&allowGeneric&&!(labels.skip.test(lines[i-1]||'')&&!labels.specific.test(line))){addRead(pool.serial,value,3,pass);if(device.model)pool.models.set(value,device);}
   const known=knownSerial(value)?value
     :text.match(/^(ZTEY[A-Z0-9]{3,7}\d{5,8})(?![A-Z0-9])/)?.[1]
       ||text.match(/^(ZTEY[A-Z0-9][ \t]*[A-Z0-9][ \t]*[A-Z0-9][ \t]*[A-Z0-9][ \t]*\d{7,8})(?![A-Z0-9])/)?.[1]?.replace(/[ \t]/g,'')
@@ -147,7 +147,7 @@ function addOcrText(pool,raw,pass,emtaHint=false) {
 function chooseLabel(pool,expected,strong=false) {
  const verified=new Set([...pool.bars].filter(knownSerial));
  if(verified.size>1)return null;
- const pick=(map,min=1)=>one(new Set([...map].filter(([value,x])=>x.weight>=min&&(!strong||x.passes.size>1||pool.bars.has(value))).map(([v])=>v)));
+ const pick=(map,min=1)=>one(new Set([...map].filter(([value,x])=>x.weight>=min&&(!strong||x.weight>=3||x.passes.size>1||pool.bars.has(value))).map(([v])=>v)));
  const serial=one(verified)||pick(pool.serial);
  const barcodeMacs=[...pool.bars].filter(v=>/^[A-F0-9]{12}$/.test(v));
  // Una MAC acompañada por su etiqueta CM es inequívoca; no requiere dos lecturas OCR.
@@ -259,7 +259,7 @@ function regionCanvas(image,x,y,w,h,target){
  return canvas;
 }
 async function readCableRegions(worker,image,pool){
- if(!pool.regions.length || pool.regions.length>8)return;
+ if(!pool.regions.length || pool.regions.length>8)return false;
  for(const {value,pos:{topLeft:l,topRight:r}} of pool.regions){
   const w=r.x-l.x;
   const x=Math.max(0,l.x-Math.round(w*.08));
@@ -276,8 +276,12 @@ async function readCableRegions(worker,image,pool){
   const printed=macCode(txt.slice(match.index+match[0].length));
   if(printed&&printed!==value)continue;
   // La etiqueta CM sobre su propio código comprueba el tipo de MAC.
-  if(printed===value||/\bNODE\s*ID\b/.test(match[0])&&result.data.confidence>=65)addRead(pool.cable,value,3,'barcode-label');
+  if(printed===value||/\bNODE\s*ID\b/.test(match[0])&&result.data.confidence>=65){
+   addRead(pool.cable,value,3,'barcode-label');
+   return true;
+  }
  }
+ return false;
 }
 function labelCanvas(image,rotation,contrast,sharpen=false){
  const max=Math.max(image.width,image.height);
@@ -363,7 +367,8 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
   let worker;
   try{worker=await getWorker();}
   catch{return await scanWithOcrSpace(pool,image,kind,emtaHint)||{ok:false};}
-  if(kind==='MAC'||kind==='equipo'){
+  const hfcBarcode=[...pool.bars].some(value=>/^[A-F0-9]{12}$/.test(value)&&pool.ouiHfc[value.slice(0,6)]);
+  if(kind==='MAC'||(kind==='equipo'&&(emtaHint||hfcBarcode))){
    await readCableRegions(worker,image,pool);
    const cable=chooseLabel(pool,kind,true);
    if(cable?.kind==='MAC')return cable;
@@ -371,7 +376,7 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
   // Igual que el flujo local de referencia: idioma español+inglés, realce de contraste
   // y segmentación automática. La imagen normal se prueba primero y se gira solo si hace falta.
   await worker.setParameters({tessedit_pageseg_mode:'3'});
-  const angles=[0,90,-90,180];
+  const angles=[0,180,90,-90];
   for(const angle of angles){
    const source=angle===0?image:labelCanvas(image,angle,false,false);
    const canvas=preprocessCanvasForOCR(source);
@@ -394,7 +399,7 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
   idleTimer=setTimeout(()=>{
    const worker=workerPromise;workerPromise=null;
    worker?.then(w=>w.terminate()).catch(()=>{});
-  },45000);
+  },120000);
  }
 }
 if(runtime?.id){
