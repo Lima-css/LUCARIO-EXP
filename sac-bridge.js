@@ -61,8 +61,8 @@ async function lcRunAction(req,sender){
      };
      const criteriaInput=[...document.querySelectorAll('input')].find(input=>/^(?:criteria|searchcriteria)$/i.test(input.name||input.id||'')
        ||input.value.trim().toUpperCase()===serial);
-     const currentCriteria=new URLSearchParams(location.search).get('criteria')?.trim().toUpperCase()
-      ||criteriaInput?.value.trim().toUpperCase();
+     const currentCriteria=criteriaInput?.value.trim().toUpperCase()
+      ||new URLSearchParams(location.search).get('criteria')?.trim().toUpperCase();
      if(currentCriteria===serial){
       const current=parseHistory(document);
       if(current?.rows.length)return {ok:true,rows:current.rows};
