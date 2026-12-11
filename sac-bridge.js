@@ -70,6 +70,36 @@ async function lcRunAction(req,sender){
    action:'lucarioLocalOcrEngine',mime:req.mime,base64:req.base64,kind:req.kind
   }))||{ok:false};
  }
+ if(req.action==='lcCloudOcrChatPhoto'){
+  const key=String(req.apiKey||'').trim(), base64=String(req.base64||'');
+  if(!lcLaraigo(sender)||req.confirmed!==true||!['Serie','MAC','UA','equipo'].includes(req.kind)||
+     !/^[A-Za-z0-9_-]{8,200}$/.test(key)||
+     !['image/jpeg','image/png','image/webp','image/bmp','application/octet-stream'].includes(req.mime)||
+     !base64.length||base64.length>18*1024*1024||base64.length%4!==0)return {ok:false,status:'invalid'};
+  const form=new FormData();
+  form.append('base64Image',`data:${req.mime};base64,${base64}`);
+  form.append('language','eng');
+  form.append('OCREngine','2');
+  form.append('isOverlayRequired','false');
+  const response=await fetch('https://api.ocr.space/parse/image',{method:'POST',headers:{apikey:key},body:form,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(30000)}).catch(()=>null);
+  if(!response)return {ok:false,status:'cloud_network'};
+  if(response.status===401||response.status===403)return {ok:false,status:'cloud_key'};
+  if(response.status===429)return {ok:false,status:'cloud_limit'};
+  if(!response.ok)return {ok:false,status:'cloud_http'};
+  const data=await response.json().catch(()=>null);
+  if(!data)return {ok:false,status:'cloud_provider'};
+  if(data.IsErroredOnProcessing){
+   const message=String(data.ErrorMessage||'').toLowerCase();
+   if(/api.?key|apikey|invalid key/.test(message))return {ok:false,status:'cloud_key'};
+   if(/limit|quota|credits/.test(message))return {ok:false,status:'cloud_limit'};
+   return {ok:false,status:'cloud_provider'};
+  }
+  if(!Array.isArray(data.ParsedResults))return {ok:false,status:'cloud_provider'};
+  const text=data.ParsedResults.map(x=>String(x?.ParsedText||'')).join('\n').slice(0,40000);
+  if(!text.trim())return {ok:false,status:'cloud_no_text'};
+  const parsed=await chrome.runtime.sendMessage({action:'lucarioCloudOcrParse',kind:req.kind,text}).catch(()=>null);
+  return parsed?.ok?parsed:{ok:false,status:'cloud_no_match'};
+ }
  if(req.action==='lcReadOcrPhoto'){
   if(!lcLaraigo(sender)||typeof req.url!=='string'||req.url.length>4096)return {ok:false};
   const url=lcWeb(req.url), origin=lcWeb(sender.tab.url).origin;
@@ -99,7 +129,7 @@ async function lcRunAction(req,sender){
  return {ok:false,status:'invalid'};
 }
 chrome.runtime.onMessage.addListener((req,sender,respond)=>{
- if(!['lcSacLookup','lcReadOcrPhoto','lcScanChatPhoto'].includes(req?.action))return false;
+ if(!['lcSacLookup','lcReadOcrPhoto','lcScanChatPhoto','lcCloudOcrChatPhoto'].includes(req?.action))return false;
  if(sender.id!==chrome.runtime.id)return false;
  lcRunAction(req,sender).then(respond).catch(()=>respond({ok:false,status:'no_response'}));
  return true;

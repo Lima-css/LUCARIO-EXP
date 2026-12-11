@@ -235,7 +235,15 @@ async function scanMessage({kind,mime,base64}){
 }
 if(runtime?.id){
  runtime.onMessage.addListener((message,sender,respond)=>{
-  if(message?.action!=='lucarioLocalOcrEngine'||sender.id!==runtime.id||sender.tab)return false;
+  if(sender.id!==runtime.id||sender.tab)return false;
+  if(message?.action==='lucarioCloudOcrParse'){
+   if(!['Serie','MAC','UA','equipo'].includes(message.kind)||typeof message.text!=='string'||message.text.length>40000){respond({ok:false});return false;}
+   const pool=scanCandidates();
+   addOcrText(pool,message.text,0);
+   respond(chooseLabel(pool,message.kind,false)||{ok:false});
+   return false;
+  }
+  if(message?.action!=='lucarioLocalOcrEngine')return false;
   scanMessage(message).then(respond);return true;
  });
 }else if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)){

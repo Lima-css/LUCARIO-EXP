@@ -14,6 +14,7 @@
   "host_permissions": [
     "*://*.laraigo.com/*",
     "<all_urls>",
+    "https://api.ocr.space/*",
     "https://amx-peru.fs.ocs.oraclecloud.com/*"
   ],
   "background": {
