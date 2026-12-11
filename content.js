@@ -5695,7 +5695,13 @@ container.setAttribute('data-darkreader-ignore', '');
     const row = job.input.closest('.lc-auth-equipment-row');
     if (row) {
       const selects = row.querySelectorAll('select');
-      if (kind === 'MAC' && selects[0] && !selects[0].value) {
+      if (result.equipmentType && selects[0]) {
+        const typeOption = [...selects[0].options].find(option => option.value === result.equipmentType);
+        if (typeOption && selects[0].value !== typeOption.value) {
+          selects[0].value = typeOption.value;
+          selects[0].dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      } else if (kind === 'MAC' && selects[0] && !selects[0].value) {
         const emta = [...selects[0].options].find(option => option.value === 'EMTA');
         if (emta) { selects[0].value = emta.value; selects[0].dispatchEvent(new Event('change', { bubbles: true })); }
       }
@@ -5725,7 +5731,9 @@ container.setAttribute('data-darkreader-ignore', '');
     if (chrome.runtime.id === 'lucario-sim-local' && !['localhost','127.0.0.1','[::1]'].includes(location.hostname)) return;
     const root = findChatMessagesScrollContainer();
     if (!root) return;
-    const job = { ticket, input, kind, ua, button, root, startValue: input.value,
+    const row = input.closest('.lc-auth-equipment-row');
+    const equipmentType = row?.querySelector('select')?.value || '';
+    const job = { ticket, input, kind, ua, button, root, equipmentType, startValue: input.value,
       watch: new AbortController(), selecting: true };
     lcOcrJob = job;
     const { signal } = job.watch;
@@ -5762,7 +5770,7 @@ container.setAttribute('data-darkreader-ignore', '');
         const base64 = await lcOcrEncode(photo);
         if (!base64 || !lcOcrCurrent(job)) return;
         const result = await chrome.runtime.sendMessage({
-          action: 'lcScanChatPhoto', mime: photo.type, base64, kind: job.kind
+          action: 'lcScanChatPhoto', mime: photo.type, base64, kind: job.kind, equipmentType: job.equipmentType
         });
         if (lcApplySilentOcr(job,result)) {
           const equipment = job.detectedType ? ` · ${job.detectedType}${job.detectedModel ? `: ${job.detectedModel}` : ''}` : '';

@@ -402,8 +402,8 @@
   <textarea id="sim-reply-text">Sí, tengo una consulta adicional.</textarea>
   <div class="sim-grid"><button id="sim-tech-msg">💬 Técnico responde</button><button id="sim-tech-photo">▧ Envía imagen</button><button id="sim-tech-video">▣ Envía video</button><button id="sim-tech-evidence">▤ Evidencia en texto</button></div>
   <details id="sim-ocr-fixtures">
-    <summary>Fotos para escanear · 7 casos</summary>
-    <p class="sim-note">Abre un ticket de prueba. Pulsa una foto para simular que el técnico la adjuntó al chat. Luego usa Escanear equipo y selecciona la foto dentro del chat.</p>
+    <summary>Imágenes para escanear · 8 casos</summary>
+    <p class="sim-note">Abre un ticket de prueba y pulsa una muestra para adjuntarla al chat. Luego usa Escanear equipo y selecciónala. TG2482AL es una etiqueta de prueba generada con los datos del equipo enviado; no es la foto original.</p>
     <div class="sim-photo-grid" id="sim-ocr-photos"></div>
   </details>
   <button id="sim-template-image">▧ Enviar plantilla + imagen (asesor)</button>
@@ -433,10 +433,11 @@
   TEST_CASES.forEach(function (c, i) { var o = document.createElement('option'); o.value = String(i); o.textContent = c[0] + ' · Submotivo: ' + c[2] + ' · Servicio: ' + c[1]; caseSelect.appendChild(o); });
   var getCase = function () { return TEST_CASES[Number(caseSelect.value) || 0]; };
   var need = function () { if (!current) { log('Primero abre o crea un ticket', 'warn'); return false; } return true; };
-  const ocrPhotoSamples = [["deco-sei800amx", "Deco SEI800AMX", "SN del deco, no STB MAC"], ["ont-huawei-hg8145x6-13", "ONT Huawei HG8145X6-13", "SN de la ONT, no MAC ni PROD ID"], ["deco-zte-b866v2-h", "Deco ZTE B866V2-H", "Número de serie del deco, no Packing SN ni ETH MAC"], ["ont-huawei-k562e-10", "Huawei K562e-10", "SN de la etiqueta, no MAC"], ["repetidor-zte-h3601p", "Repetidor ZTE H3601P", "D-SN de la caja, no MAC ni EN"], ["ont-huawei-k562e-10-girado", "Huawei K562e-10 · foto girada", "SN con la foto de lado; caso difícil"], ["emta-castlenet-infinity-601", "EMTA CastleNet Infinity 601", "CM MAC (Node ID), no EMTA MAC ni WAN MAC"]];
+  const ocrPhotoSamples = [["deco-sei800amx", "Deco SEI800AMX", "SN del deco, no STB MAC"], ["ont-huawei-hg8145x6-13", "ONT Huawei HG8145X6-13", "SN de la ONT, no MAC ni PROD ID"], ["deco-zte-b866v2-h", "Deco ZTE B866V2-H", "Número de serie del deco, no Packing SN ni ETH MAC"], ["ont-huawei-k562e-10", "Huawei K562e-10", "SN de la etiqueta, no MAC"], ["repetidor-zte-h3601p", "Repetidor ZTE H3601P", "D-SN de la caja, no MAC ni EN"], ["ont-huawei-k562e-10-girado", "Huawei K562e-10 · foto girada", "SN con la foto de lado; caso difícil"], ["emta-castlenet-infinity-601", "EMTA CastleNet Infinity 601", "CM MAC (Node ID), no EMTA MAC ni WAN MAC"], ["emta-tg2482al-girada", "EMTA TG2482AL · ejemplo girado", "Etiqueta de referencia basada en el equipo enviado; prueba CMAC y giro"]];
   const ocrPhotoList = $('#sim-ocr-photos');
   ocrPhotoSamples.forEach(([file, name, expected]) => {
-    const path = 'samples/ocr-chat/' + file + '.jpg';
+    const extension = file === 'emta-tg2482al-girada' ? '.png' : '.jpg';
+    const path = 'samples/ocr-chat/' + file + extension;
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'sim-photo-item';
