@@ -4577,7 +4577,47 @@
     render();
   }
 
-  function authEquipmentList(container, catalog, allowOcr = false) {
+  function lcSacNormalizeSerial(raw) {
+    return authIdentifier(String(raw||'').replace(/^(?:SN|S\s*\/\s*N|SERIE)\s*[:#=.-]?\s*/i,'')).replace(/[^A-Z0-9]/g,'').slice(0,16);
+  }
+
+  function lcInitInlineSac(details, serial) {
+    const summary=document.createElement('summary');summary.textContent='Historial SAC';
+    const output=document.createElement('div');output.className='lc-inline-sac-output';output.textContent='Despliega para consultar el historial de esta ONT.';
+    details.append(summary,output);
+    let lastSerial='',sequence=0;
+    const run=async()=>{
+      const value=lcSacNormalizeSerial(serial.value);
+      if(!/^[45][A-Z0-9]{15}$/.test(value)){output.textContent='Ingresa o escanea una serie ONT válida (16 caracteres).';return;}
+      if(lastSerial===value&&details.dataset.loaded==='true')return;
+      lastSerial=value;details.dataset.loaded='loading';const current=++sequence;output.textContent='Consultando historial SAC…';
+      let timer;
+      const response=await Promise.race([
+        chrome.runtime.sendMessage({action:'lcSacLookup',serial:value}).catch(()=>null),
+        new Promise(resolve=>{timer=setTimeout(()=>resolve({ok:false,status:'timeout'}),15000);})
+      ]);clearTimeout(timer);
+      if(current!==sequence)return;
+      if(!response?.ok){details.dataset.loaded='false';output.textContent=({no_tab:'Abre SAC e inicia sesión en otra pestaña.',auth:'La sesión SAC no está activa.',unexpected:'No se pudo interpretar el historial de SAC.',timeout:'SAC tardó demasiado. Intenta de nuevo.'})[response?.status]||'Falló la consulta de SAC.';return;}
+      const rows=Array.isArray(response.rows)?response.rows:[];output.replaceChildren();
+      if(!rows.length){output.textContent='Sin registros para esta serie.';details.dataset.loaded='true';return;}
+      rows.forEach(item=>{
+        const entry=document.createElement('div');entry.className='lc-inline-sac-entry';
+        const action=document.createElement('strong');action.textContent=item.action||'Acción sin descripción';entry.append(action);
+        const meta=document.createElement('span');meta.textContent=[item.date,item.status].filter(Boolean).join(' · ');entry.append(meta);output.append(entry);
+      });
+      details.dataset.loaded='true';
+    };
+    details.addEventListener('toggle',()=>{if(details.open)run();else ++sequence;});
+    return {update(type){
+      const valid=type.value==='ONT'&&/^[45][A-Z0-9]{15}$/.test(lcSacNormalizeSerial(serial.value));
+      details.hidden=!valid;
+      const value=lcSacNormalizeSerial(serial.value);
+      if(details.open&&valid&&value!==lastSerial)run();
+      if(!valid){++sequence;lastSerial='';details.dataset.loaded='false';output.textContent='Despliega para consultar el historial de esta ONT.';}
+    }};
+  }
+
+  function authEquipmentList(container, catalog, allowOcr = false, allowInlineSac = false) {
     const types = {
       EMTA: [...new Set(catalog.modelos.hfc.flatMap(x => x.split(' / ')))],
       ONT: catalog.modelos.ftth,
@@ -4615,6 +4655,9 @@
       ua.placeholder = 'UA del deco HFC';
       ua.setAttribute('aria-label',ua.placeholder);
       serial.after(ua);
+      const inlineSac=allowInlineSac?document.createElement('details'):null;
+      if(inlineSac)inlineSac.className='lc-inline-sac';
+      const inlineSacActions=inlineSac?lcInitInlineSac(inlineSac,serial):null;
       function showDecoFields() {
         ua.hidden = type.value !== 'DECO HFC';
         serial.placeholder = type.value === 'DECO HFC' ? 'Serie del deco HFC' : 'Serie o MAC';
@@ -4651,6 +4694,7 @@
         else if (type.value === 'REPETIDOR' && options.includes(previousModel)) model.value = previousModel;
         else if (detected === type.value && hits.length === 1) model.value = hits[0];
         if (detected === type.value && hits.length > 1) model.options[0].text = 'Posibles: '+hits.join(' / ');
+        inlineSacActions?.update(type);
       }
       serial.oninput = () => {
         if (/^\s*U\.?A\.?\s*[:=#]/i.test(serial.value) && authIdentifier(serial.value)) {
@@ -4668,9 +4712,10 @@
       type.onchange = () => { pinned = !!type.value; update(); };
       remove.onclick = () => { row.remove(); if (!rows.children.length) addRow(); };
       if (allowOcr) {
-        const scan=document.createElement('button');scan.type='button';scan.className='lc-template-ocr';scan.textContent='🎯';scan.setAttribute('aria-label','Escanear equipo');scan.setAttribute('aria-pressed','false');scan.title='Escanear equipo: selecciona la foto del chat (Esc para cancelar)';
+        const scan=document.createElement('button');scan.type='button';scan.className='lc-template-ocr';scan.textContent='🎯';scan.setAttribute('aria-label','Escanear equipo');scan.setAttribute('aria-pressed','false');scan.title='Arrastra un recuadro sobre la etiqueta; Esc para cancelar';
         scan.onclick=()=>lcOpenOcr(serial,type.value==='EMTA'?'MAC':type.value?'Serie':'equipo',ua,scan);row.append(scan);
       }
+      if(inlineSac)row.append(inlineSac);
       rows.append(row);
       update();
       return serial;
@@ -5593,7 +5638,8 @@ container.setAttribute('data-darkreader-ignore', '');
     if (!job || job !== lcOcrJob) return;
     lcOcrJob = null;
     job.watch.abort();
-    job.root.classList.remove('lc-ocr-selecting');
+    job.root?.classList.remove('lc-ocr-selecting');
+    job.cropLayer?.remove();
     job.highlight?.classList.remove('lc-ocr-photo-highlight');
     job.button?.setAttribute('aria-pressed', 'false');
     clearInterval(job.ticketWatch);
@@ -5663,23 +5709,38 @@ container.setAttribute('data-darkreader-ignore', '');
   }
 
   async function lcOcrVisiblePhotoBlob(img, signal) {
+    const rect = img.getBoundingClientRect();
+    return lcOcrCropBlob({x:rect.left,y:rect.top,width:rect.width,height:rect.height},signal);
+  }
+
+  async function lcOcrCropBlob(rect, signal) {
     try {
-      const rect = img.getBoundingClientRect();
-      if (signal.aborted || rect.left < 0 || rect.top < 0 || rect.right > innerWidth || rect.bottom > innerHeight ||
+      if (signal.aborted || rect.x < 0 || rect.y < 0 || rect.x+rect.width > innerWidth || rect.y+rect.height > innerHeight ||
           rect.width < 45 || rect.height < 45) return null;
+      if(chrome.runtime.id==='lucario-sim-local'){
+        const point={x:rect.x+rect.width/2,y:rect.y+rect.height/2};
+        const image=document.elementsFromPoint(point.x,point.y).find(el=>el.tagName==='IMG'&&!isElementInOurOverlay(el)&&
+          !el.closest('.MuiAvatar-root, [class*="avatar" i]')&&el.complete&&el.naturalWidth>0);
+        if(!image)return null;
+        const bounds=image.getBoundingClientRect();
+        const left=Math.max(rect.x,bounds.left),top=Math.max(rect.y,bounds.top),right=Math.min(rect.x+rect.width,bounds.right),bottom=Math.min(rect.y+rect.height,bounds.bottom);
+        if(right-left<35||bottom-top<35)return null;
+        const scaleX=image.naturalWidth/bounds.width,scaleY=image.naturalHeight/bounds.height;
+        const sx=Math.max(0,Math.floor((left-bounds.left)*scaleX)),sy=Math.max(0,Math.floor((top-bounds.top)*scaleY));
+        const sw=Math.min(image.naturalWidth-sx,Math.ceil((right-left)*scaleX)),sh=Math.min(image.naturalHeight-sy,Math.ceil((bottom-top)*scaleY));
+        const canvas=document.createElement('canvas');canvas.width=sw;canvas.height=sh;
+        canvas.getContext('2d').drawImage(image,sx,sy,sw,sh,0,0,sw,sh);
+        return await new Promise(resolve=>canvas.toBlob(blob=>resolve(blob?.size<=LC_OCR_MAX?blob:null),'image/jpeg',0.98));
+      }
       const viewport = { width: innerWidth, height: innerHeight };
-      const result = await chrome.runtime.sendMessage({
-        action: 'lcCaptureVisibleOcr',
-        rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height },
-        viewport
-      });
+      const result = await chrome.runtime.sendMessage({action:'lcCaptureVisibleOcr',rect,viewport});
       if (signal.aborted || !result?.ok || typeof result.dataUrl !== 'string') return null;
       const screenshot = await createImageBitmap(await (await fetch(result.dataUrl)).blob());
       try {
         const scaleX = screenshot.width / result.viewport.width;
         const scaleY = screenshot.height / result.viewport.height;
-        const sx = Math.max(0, Math.floor(rect.left * scaleX));
-        const sy = Math.max(0, Math.floor(rect.top * scaleY));
+        const sx = Math.max(0, Math.floor(rect.x * scaleX));
+        const sy = Math.max(0, Math.floor(rect.y * scaleY));
         const sw = Math.min(screenshot.width - sx, Math.ceil(rect.width * scaleX));
         const sh = Math.min(screenshot.height - sy, Math.ceil(rect.height * scaleY));
         if (sw < 45 || sh < 45) return null;
@@ -5748,42 +5809,44 @@ container.setAttribute('data-darkreader-ignore', '');
     if (toggleOff || !ticket || !input?.isConnected || !lcOcrTypes.includes(kind)) return;
     if (chrome.runtime.id === 'lucario-sim-local' && !['localhost','127.0.0.1','[::1]'].includes(location.hostname)) return;
     const root = findChatMessagesScrollContainer();
-    if (!root) return;
     const row = input.closest('.lc-auth-equipment-row');
     const equipmentType = row?.querySelector('select')?.value || '';
     const job = { ticket, input, kind, ua, button, root, equipmentType, ontOnly, startValue: input.value,
       watch: new AbortController(), selecting: true };
     lcOcrJob = job;
     const { signal } = job.watch;
-    root.classList.add('lc-ocr-selecting');
+    root?.classList.add('lc-ocr-selecting');
     button?.setAttribute('aria-pressed', 'true');
     job.ticketWatch = setInterval(() => { if (!lcOcrCurrent(job)) lcStopOcr(job); }, 350);
-    document.addEventListener('pointermove', event => {
-      if (!job.selecting) return;
-      const photo = lcOcrPhotoAt(event, root);
-      if (photo === job.highlight) return;
-      job.highlight?.classList.remove('lc-ocr-photo-highlight');
-      job.highlight = photo;
-      photo?.classList.add('lc-ocr-photo-highlight');
-    }, { capture: true, signal });
+    const layer=document.createElement('div');layer.className='lc-ocr-crop-overlay';layer.setAttribute('role','application');
+    const hint=document.createElement('div');hint.className='lc-ocr-crop-hint';hint.textContent='Arrastra para recortar la etiqueta · Esc para cancelar';
+    const box=document.createElement('div');box.className='lc-ocr-crop-box';layer.append(hint,box);document.documentElement.append(layer);job.cropLayer=layer;
+    let start=null;
+    const drawCrop=(x,y)=>{
+      if(!start)return;
+      const left=Math.min(start.x,x),top=Math.min(start.y,y),width=Math.abs(x-start.x),height=Math.abs(y-start.y);
+      Object.assign(box.style,{left:left+'px',top:top+'px',width:width+'px',height:height+'px',display:'block'});
+    };
+    layer.addEventListener('pointerdown',event=>{
+      if(!job.selecting||event.button!==0)return;
+      event.preventDefault();start={x:event.clientX,y:event.clientY};layer.setPointerCapture(event.pointerId);drawCrop(start.x,start.y);
+    },{signal});
+    layer.addEventListener('pointermove',event=>{if(start)drawCrop(event.clientX,event.clientY);},{signal});
+    layer.addEventListener('pointerup',async event=>{
+      if(!start)return;
+      const rect={x:Math.min(start.x,event.clientX),y:Math.min(start.y,event.clientY),width:Math.abs(event.clientX-start.x),height:Math.abs(event.clientY-start.y)};start=null;
+      if(rect.width<45||rect.height<45){showToast('El recorte es muy pequeño. Selecciona un área más grande.','warning');return;}
+      job.selecting=false;layer.remove();root?.classList.remove('lc-ocr-selecting');
+      await processPhoto(await lcOcrCropBlob(rect,signal));
+    },{signal});
     window.addEventListener('keydown', event => {
       if (event.key !== 'Escape') return;
       event.preventDefault(); event.stopImmediatePropagation();
       lcStopOcr(job);
     }, { capture: true, signal });
-    // Capturar el clic real antes de que el visor nativo de Laraigo lo reciba.
-    window.addEventListener('click', async event => {
-      if (!job.selecting || !event.isTrusted) return;
-      const img = lcOcrPhotoAt(event, root);
-      if (!img) return;
-      event.preventDefault(); event.stopImmediatePropagation();
-      if (!lcOcrCurrent(job)) { lcStopOcr(job); return; }
-      job.selecting = false;
-      root.classList.remove('lc-ocr-selecting');
-      job.highlight?.classList.remove('lc-ocr-photo-highlight');
+    async function processPhoto(photo) {
       try {
-        const photo = await lcOcrPhotoBlob(img, signal);
-        if (!photo || !lcOcrCurrent(job)) return;
+        if (!photo || !lcOcrCurrent(job)) { if(!photo)showToast('No se pudo capturar el recorte. Inténtalo de nuevo.','warning');return; }
         showToast('Escaneando etiqueta del equipo en Lucario…', 'info');
         const base64 = await lcOcrEncode(photo);
         if (!base64 || !lcOcrCurrent(job)) return;
@@ -5798,9 +5861,10 @@ container.setAttribute('data-darkreader-ignore', '');
         else showToast(job.ontOnly
           ? 'No encontré una serie ONT de 16 caracteres que empiece con 4 o 5. Selecciona la etiqueta completa y procura que el texto quede derecho.'
           : 'No pude leer una MAC/serie clara en esa etiqueta. Intenta con la foto del equipo girada para que el texto quede derecho y con la etiqueta completa.', 'warning');
-      } catch { showToast('No se pudo leer esa imagen. Intenta seleccionar la foto otra vez.', 'warning'); }
+      } catch { showToast('No se pudo leer ese recorte. Intenta seleccionarlo otra vez.', 'warning'); }
       finally { lcStopOcr(job); }
-    }, { capture: true, signal });
+    }
+    showToast('Arrastra un recuadro sobre la serie o C MAC. También puedes ampliar primero la foto.','info');
   }
 
   function lcPlanGroup(label) {
@@ -5956,7 +6020,7 @@ container.setAttribute('data-darkreader-ignore', '');
           values.forEach((value,i)=>{
             const row=document.createElement('div');row.className='lc-repeater-series-row'+(i?' has-remove':'');
             const field=document.createElement('input');field.className='lc-auth-input';field.autocomplete='off';field.spellcheck=false;field.placeholder='Serie del repetidor';field.setAttribute('aria-label',`Serie del repetidor ${i+1}`);field.value=value;
-            const scan=document.createElement('button');scan.type='button';scan.className='lc-template-ocr';scan.textContent='🎯';scan.setAttribute('aria-label',`Escanear repetidor ${i+1}`);scan.setAttribute('aria-pressed','false');scan.title='Selecciona la foto del repetidor';scan.onclick=()=>lcOpenOcr(field,'Serie',null,scan);
+            const scan=document.createElement('button');scan.type='button';scan.className='lc-template-ocr';scan.textContent='🎯';scan.setAttribute('aria-label',`Escanear repetidor ${i+1}`);scan.setAttribute('aria-pressed','false');scan.title='Arrastra un recuadro sobre la etiqueta del repetidor';scan.onclick=()=>lcOpenOcr(field,'Serie',null,scan);
             row.append(field,scan);
             if(i){const remove=document.createElement('button');remove.type='button';remove.className='lc-repeater-series-remove';remove.textContent='Quitar';remove.setAttribute('aria-label',`Quitar repetidor ${i+1}`);remove.onclick=()=>{values.splice(i,1);renderRows();persistAndUpdate();};row.append(remove);}
             field.oninput=()=>{values[i]=field.value;};
@@ -5987,7 +6051,7 @@ container.setAttribute('data-darkreader-ignore', '');
         }
         const box=document.createElement('div');box.id='lc-tpl-gear-'+index+(/retirar/i.test(label)?'-remove':'');
         box.dataset.addLabel=/retirar/i.test(label)?'+ Agregar retiro':/instalar/i.test(label)?'+ Agregar instalación':'+ Agregar equipo';group.append(box);host.append(group);
-        const list=authEquipmentList(box,catalog,true);list.reset();
+        const list=authEquipmentList(box,catalog,true,true);list.reset();
         const rows=()=>[...box.querySelectorAll('.lc-auth-equipment-row')];
         const history=Array.isArray(localDraft[index])?localDraft[index]:[];
         for(let j=1;j<history.length;j++)box.querySelector('.lc-auth-equipment-add').click();
@@ -6019,7 +6083,7 @@ container.setAttribute('data-darkreader-ignore', '');
       const title=document.createElement('label');const field=document.createElement('input');field.className='lc-auth-input';field.id='lc-fill-'+index;field.autocomplete='off';field.value=typeof localDraft[index]==='string'?localDraft[index]:parts[2];
       title.htmlFor=field.id;title.textContent=label;row.append(title,field);host.append(row);
       if(/SERIE|MAC|\bONT\b|\bUA\b/i.test(label)){
-        const scan=document.createElement('button');scan.type='button';scan.className='lc-template-ocr';scan.textContent='🎯';scan.setAttribute('aria-label','Escanear equipo');scan.setAttribute('aria-pressed','false');scan.title='Escanear equipo: selecciona la foto del chat (Esc para cancelar)';
+        const scan=document.createElement('button');scan.type='button';scan.className='lc-template-ocr';scan.textContent='🎯';scan.setAttribute('aria-label','Escanear equipo');scan.setAttribute('aria-pressed','false');scan.title='Arrastra un recuadro sobre la etiqueta; Esc para cancelar';
         scan.onclick=()=>lcOpenOcr(field,/mac/i.test(label)?'MAC':/\bua\b/i.test(label)?'UA':'Serie',null,scan);row.append(scan);
       }
       lcModes.entries.push({index,label,state:()=>field.value,get:()=>/\b(?:REPETIDOR|MESH)\b/i.test(label) ? lcRepeaterFieldText(field.value) : field.value.trim()});
@@ -6070,7 +6134,7 @@ container.setAttribute('data-darkreader-ignore', '');
     handle.onpointercancel=()=>{drag=null;reclamp();};
     window.addEventListener('resize',reclamp,{passive:true});
     if(typeof ResizeObserver!=='undefined')new ResizeObserver(reclamp).observe(panel);
-    const normalizeSacSerial=raw=>authIdentifier(String(raw||'').replace(/^(?:SN|S\s*\/\s*N|SERIE)\s*[:#=.-]?\s*/i,'')).replace(/[^A-Z0-9]/g,'').slice(0,16);
+    const normalizeSacSerial=lcSacNormalizeSerial;
     serial.oninput=()=>{const value=normalizeSacSerial(serial.value);if(serial.value!==value)serial.value=value;};
     scanButton.onclick=()=>lcOpenOcr(serial,'Serie',null,scanButton,true);
     const close=()=>{++sequence;drag=null;panel.hidePopover();toggle.setAttribute('aria-expanded','false');serial.value='';filter.value='';rows=[];paint();submit.disabled=false;sacStatus('Introduce una serie ONT.');toggle.focus();};
