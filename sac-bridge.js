@@ -25,6 +25,11 @@ async function lucarioEnsureOcrDocument() {
  await lucarioOcrOpening;
 }
 async function lcRunAction(req,sender){
+ if(req.action==='lcWarmOcrEngine'){
+  if(!lcLaraigo(sender))return {ok:false};
+  await lucarioEnsureOcrDocument();
+  return (await chrome.runtime.sendMessage({action:'lucarioWarmOcrEngine'}))||{ok:false};
+ }
  if(req.action==='lcCaptureVisibleOcr'){
   const r=req.rect, viewport=req.viewport;
   if(!lcLaraigo(sender)||!r||!viewport||
@@ -123,7 +128,7 @@ async function lcRunAction(req,sender){
  return {ok:false,status:'invalid'};
 }
 chrome.runtime.onMessage.addListener((req,sender,respond)=>{
- if(!['lcSacLookup','lcReadOcrPhoto','lcScanChatPhoto','lcCaptureVisibleOcr'].includes(req?.action))return false;
+ if(!['lcSacLookup','lcReadOcrPhoto','lcScanChatPhoto','lcCaptureVisibleOcr','lcWarmOcrEngine'].includes(req?.action))return false;
  if(sender.id!==chrome.runtime.id)return false;
  lcRunAction(req,sender).then(respond).catch(()=>respond({ok:false,status:'no_response'}));
  return true;

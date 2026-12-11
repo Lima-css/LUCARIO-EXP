@@ -5830,6 +5830,7 @@ container.setAttribute('data-darkreader-ignore', '');
     const { signal } = job.watch;
     root?.classList.add('lc-ocr-selecting');
     button?.setAttribute('aria-pressed', 'true');
+    if(chrome.runtime.id!=='lucario-sim-local')chrome.runtime.sendMessage({action:'lcWarmOcrEngine'}).catch(()=>{});
     job.ticketWatch = setInterval(() => { if (!lcOcrCurrent(job)) lcStopOcr(job); }, 350);
     const layer=document.createElement('div');layer.className='lc-ocr-crop-overlay';layer.setAttribute('role','application');
     const hint=document.createElement('div');hint.className='lc-ocr-crop-hint';hint.textContent='Arrastra para recortar la etiqueta · Esc para cancelar';

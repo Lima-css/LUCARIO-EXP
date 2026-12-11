@@ -143,7 +143,7 @@ function addOcrText(pool,raw,pass,emtaHint=false) {
     :text.match(/^(ZTEY[A-Z0-9]{3,7}\d{5,8})(?![A-Z0-9])/)?.[1]
       ||text.match(/^(ZTEY[A-Z0-9][ \t]*[A-Z0-9][ \t]*[A-Z0-9][ \t]*[A-Z0-9][ \t]*\d{7,8})(?![A-Z0-9])/)?.[1]?.replace(/[ \t]/g,'')
       ||text.match(/^(GZ\d{3,7}[ \t]+\d{7,11})(?!\d)/)?.[1]?.replace(/[ \t]/g,'')||'';
-  if(known && (/^ZTEY[A-Z0-9]{3,7}\d{5,8}$/.test(known)||knownSerial(known))){addRead(pool.serial,known,label?3:2,pass);if(device.model)pool.models.set(known,device);}
+  if(known && (/^ZTEY[A-Z0-9]{3,7}\d{5,8}$/.test(known)||knownSerial(known))){addRead(pool.serial,known,3,pass);if(device.model)pool.models.set(known,device);}
  }
 }
 function chooseLabel(pool,expected,strong=false,emtaHint=false) {
@@ -178,6 +178,13 @@ const runtime=globalThis.chrome?.runtime;
 const here=file=>new URL(file,location.href).href;
 const OCR_SPACE_KEYS=['\x4b\x38\x32\x36\x39\x39\x37\x32\x31\x31\x38\x38\x39\x35\x37','\x4b\x38\x31\x31\x33\x33\x38\x37\x30\x36\x38\x38\x39\x35\x37'];
 let workerPromise=null,processing=false,idleTimer,barReady=false,hfcOuiPromise=null;
+function keepWorkerWarm(){
+ clearTimeout(idleTimer);
+ idleTimer=setTimeout(()=>{
+  const worker=workerPromise;workerPromise=null;
+  worker?.then(w=>w.terminate()).catch(()=>{});
+ },120000);
+}
 async function loadHfcOui(){
  if(!hfcOuiPromise)hfcOuiPromise=(async()=>{
   try{
@@ -192,7 +199,7 @@ function getWorker(){
  if(!workerPromise)workerPromise=(async()=>{
   // Tesseract 5 recibe idioma y OEM primero, y las rutas/opciones como tercer argumento.
   // Pasar el objeto como primer argumento hace que el worker use el CDN predeterminado.
-  return await Tesseract.createWorker('spa+eng',Tesseract.OEM.LSTM_ONLY,{
+  return await Tesseract.createWorker('eng',Tesseract.OEM.LSTM_ONLY,{
    workerPath:here('worker.min.js'),corePath:here('tesseract-core-simd.wasm.js'),
    langPath:here('./'),workerBlobURL:false,
    cacheMethod:'write'
@@ -235,14 +242,17 @@ async function scanWithOcrSpace(pool,image,kind,emtaHint=false){
   return result?{...result,engine:'OCR.Space'}:null;
  }catch{return null;}
 }
-async function readLabelBars(input,pool,rememberRegions=false){
+async function readLabelBars(input,pool,rememberRegions=false,fast=false){
  if(!globalThis.ZXingWASM)return;
  try {
   if(!barReady){
    ZXingWASM.prepareZXingModule({overrides:{locateFile:path=>here(path)}});
    barReady=true;
   }
-  for(const r of await ZXingWASM.readBarcodes(input,{formats:['Code128','Code39','Code93','ITF'],tryHarder:true,tryRotate:true,tryDownscale:true,maxNumberOfSymbols:16})){
+  const options=fast
+   ?{formats:['Code128','Code39','Code93','ITF'],tryHarder:false,tryRotate:false,tryDownscale:false,maxNumberOfSymbols:8}
+   :{formats:['Code128','Code39','Code93','ITF'],tryHarder:true,tryRotate:true,tryDownscale:true,maxNumberOfSymbols:16};
+  for(const r of await ZXingWASM.readBarcodes(input,options)){
    const v=r.text.trim().toUpperCase();
    if(/^[A-Z0-9-]{7,23}$/.test(v)){
     pool.bars.add(v);
@@ -329,7 +339,7 @@ function labelCanvas(image,rotation,contrast,sharpen=false){
 }
 function preprocessCanvasForOCR(source){
  const w=source.width,h=source.height;
- const scale=(w<1200&&h<1200)?Math.min(2,1400/Math.max(w,h)):1;
+ const scale=Math.min(w<1000&&h<1000?1.5:1,1100/Math.max(w,h));
  const canvas=document.createElement('canvas');
  canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
  const ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -358,19 +368,10 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
   const pool=scanCandidates(await loadHfcOui());
   const emtaHint=String(equipmentType).toUpperCase()==='EMTA';
   // Formatos conocidos y comprobados por el lector. Un código sin etiqueta nunca decide entre MAC.
-  await readLabelBars(blob,pool,true);
+  const quickBars=kind==='Serie'||kind==='equipo'&&!emtaHint;
+  await readLabelBars(blob,pool,true,quickBars);
   const barcodeSerial=chooseLabel(pool,kind,true,emtaHint);
   if((kind==='Serie'||kind==='equipo')&&barcodeSerial?.kind==='Serie'&&knownSerial(barcodeSerial.value))return barcodeSerial;
-  if(kind==='Serie'||kind==='equipo'){
-   let v=chooseLabel(pool,kind,true,emtaHint);
-   if(kind==='Serie'&&v?.kind==='Serie'&&knownSerial(v.value))return v;
-   for(const angle of [4,-4]){
-    const tilted=labelCanvas(image,angle,true,true);
-    await readLabelBars(tilted.getContext('2d').getImageData(0,0,tilted.width,tilted.height),pool);
-    v=chooseLabel(pool,kind,true,emtaHint);
-    if(kind==='Serie'&&v?.kind==='Serie'&&knownSerial(v.value))return v;
-   }
-  }
   let worker;
   try{worker=await getWorker();}
   catch{return await scanWithOcrSpace(pool,image,kind,emtaHint)||{ok:false};}
@@ -380,9 +381,8 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
    const cable=chooseLabel(pool,kind,true,emtaHint);
    if(cable?.kind==='MAC')return cable;
   }
-  // Igual que el flujo local de referencia: idioma español+inglés, realce de contraste
-  // y segmentación automática. La imagen normal se prueba primero y se gira solo si hace falta.
-  await worker.setParameters({tessedit_pageseg_mode:'3'});
+  // Primera pasada rápida sobre un bloque de texto; las rotaciones quedan como respaldo.
+  await worker.setParameters({tessedit_pageseg_mode:'6'});
   const angles=[0,180,90,-90];
   for(const angle of angles){
    const source=angle===0?image:labelCanvas(image,angle,false,false);
@@ -394,6 +394,14 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
     // El MAC solo se confirma con su etiqueta, y se coteja con el código si está disponible.
     if(certain.kind!=='MAC'||pool.cable.has(certain.value)||pool.mac.get(certain.value)?.passes.size>1)return certain;
    }
+   if(angle===0&&(kind==='Serie'||kind==='equipo')){
+    for(const tilt of [4,-4]){
+     const tilted=labelCanvas(image,tilt,true,true);
+     await readLabelBars(tilted.getContext('2d').getImageData(0,0,tilted.width,tilted.height),pool);
+     const serial=chooseLabel(pool,kind,true,emtaHint);
+     if(serial?.kind==='Serie'&&knownSerial(serial.value))return serial;
+    }
+   }
   }
   // El respaldo en nube se llama solo si el OCR incluido no obtuvo un identificador claro.
   const local=chooseLabel(pool,kind,true,emtaHint);
@@ -403,15 +411,15 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
  finally {
   image?.close?.();
   processing=false;
-  idleTimer=setTimeout(()=>{
-   const worker=workerPromise;workerPromise=null;
-   worker?.then(w=>w.terminate()).catch(()=>{});
-  },120000);
+  keepWorkerWarm();
  }
 }
 if(runtime?.id){
  runtime.onMessage.addListener((message,sender,respond)=>{
   if(sender.id!==runtime.id||sender.tab)return false;
+  if(message?.action==='lucarioWarmOcrEngine'){
+   getWorker().then(()=>{keepWorkerWarm();respond({ok:true});}).catch(()=>respond({ok:false}));return true;
+  }
   if(message?.action!=='lucarioLocalOcrEngine')return false;
   scanMessage(message).then(respond);return true;
  });
