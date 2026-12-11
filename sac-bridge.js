@@ -7,7 +7,7 @@ const lcLaraigo = sender => {
  return sender.frameId===0 && u && u.protocol==='https:' && /(^|\.)laraigo\.com$/i.test(u.hostname);
 };
 const lcSacPage = u => {const v=lcWeb(u);return v && LC_SAC_ORIGINS.has(v.origin) && /^\/sac(?:\/|$)/i.test(v.pathname);};
-const lcOnt = s => /^(?:[A-Z][A-Z0-9]{9,19}|(?:48575443|5A544547)[A-F0-9]{6,12})$/.test(s)&&!/^[A-F0-9]{12}$/.test(s);
+const lcOnt = s => /^(?:[A-Z][A-Z0-9]{9,19}|(?:48575443|5A544547)[A-F0-9]{6,12}|53[A-F0-9]{13,14})$/.test(s)&&!/^[A-F0-9]{12}$/.test(s);
 let lucarioOcrOpening = null;
 const LUCARIO_OCR_PAGE = 'ocr/scan.html';
 async function lucarioEnsureOcrDocument() {

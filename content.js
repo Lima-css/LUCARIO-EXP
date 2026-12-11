@@ -4580,6 +4580,9 @@
   function lcSacNormalizeSerial(raw) {
     return authIdentifier(String(raw||'').replace(/^(?:SN|S\s*\/\s*N|SERIE)\s*[:#=.-]?\s*/i,'')).replace(/[^A-Z0-9]/g,'').slice(0,16);
   }
+  function lcSacIsOntSerial(value) {
+    return /^[45][A-Z0-9]{15}$/.test(value)||/^5A[A-F0-9]{13,14}$/.test(value);
+  }
 
   function lcInitInlineSac(details, serial) {
     const summary=document.createElement('summary');summary.textContent='Historial SAC';
@@ -4588,7 +4591,7 @@
     let lastSerial='',sequence=0;
     const run=async()=>{
       const value=lcSacNormalizeSerial(serial.value);
-      if(!/^[45][A-Z0-9]{15}$/.test(value)){output.textContent='Ingresa o escanea una serie ONT válida (16 caracteres).';return;}
+      if(!lcSacIsOntSerial(value)){output.textContent='Ingresa o escanea una serie ONT válida (16 caracteres; algunas ZTE usan 15).';return;}
       if(lastSerial===value&&details.dataset.loaded==='true')return;
       lastSerial=value;details.dataset.loaded='loading';const current=++sequence;output.textContent='Consultando historial SAC…';
       let timer;
@@ -4602,14 +4605,23 @@
       if(!rows.length){output.textContent='Sin registros para esta serie.';details.dataset.loaded='true';return;}
       rows.forEach(item=>{
         const entry=document.createElement('div');entry.className='lc-inline-sac-entry';
-        const action=document.createElement('strong');action.textContent=item.action||'Acción sin descripción';entry.append(action);
-        const meta=document.createElement('span');meta.textContent=[item.date,item.status].filter(Boolean).join(' · ');entry.append(meta);output.append(entry);
+        const status=shyNorm(item.status||'');
+        const isFailed=/^(?:failed|failure|error|fallido|fallida|rechazado|rechazada)$/.test(status);
+        const isSuccess=/^(?:success|successful|exito|exitoso|exitosa|completado|completada|correcto|correcta)$/.test(status);
+        if(isFailed||isSuccess){
+          const light=document.createElement('img'),path=`assets/status-light-${isFailed?'red':'green'}16.png`;
+          light.src=getAssetUrl(path)||path;light.alt=isFailed?'Fallido':'Exitoso';light.className='lc-inline-sac-light';
+          light.width=16;light.height=16;entry.append(light);
+        }
+        const text=document.createElement('div');text.className='lc-inline-sac-text';
+        const action=document.createElement('strong');action.textContent=item.action||'Acción sin descripción';text.append(action);
+        const meta=document.createElement('span');meta.textContent=[item.date,item.status].filter(Boolean).join(' · ');text.append(meta);entry.append(text);output.append(entry);
       });
       details.dataset.loaded='true';
     };
     details.addEventListener('toggle',()=>{if(details.open)run();else ++sequence;});
     return {update(type){
-      const valid=type.value==='ONT'&&/^[45][A-Z0-9]{15}$/.test(lcSacNormalizeSerial(serial.value));
+      const valid=type.value==='ONT'&&lcSacIsOntSerial(lcSacNormalizeSerial(serial.value));
       details.hidden=!valid;
       const value=lcSacNormalizeSerial(serial.value);
       if(details.open&&valid&&value!==lastSerial)run();
@@ -4641,8 +4653,9 @@
       if (repeater) return ['REPETIDOR',[repeater]];
       if (/^ZTEATV/.test(id)) return ['DECO IPTV', ['B866V2','B866V2-H']];
       if (/^GZ/.test(id)) return ['DECO IPTV', ['SEI800AMXPE']];
+      if (/^53/.test(id)) return ['ONT',['F@ST5670v2']];
+      if (/^(?:ZTEG|5A)/.test(id)) return ['ONT',catalog.ontZte];
       if (/^(?:HWTC|48575443)/.test(id)) return ['ONT',catalog.ontHuawei];
-      if (/^(?:ZTEG|5A544547)/.test(id)) return ['ONT',catalog.ontZte];
       return ['',[]];
     }
     function addRow() {
@@ -5767,7 +5780,7 @@ container.setAttribute('data-darkreader-ignore', '');
         (kind === 'UA' && job.kind !== 'UA') || typeof value !== 'string' || !/^[A-Z0-9:-]{7,24}$/.test(value)) return false;
     const id = authIdentifier(value);
     const chosen = kind === 'MAC' ? formattedCableMac(id) : id;
-    if (job.ontOnly && (kind !== 'Serie' || !/^[45][A-Z0-9]{15}$/.test(chosen))) return false;
+    if (job.ontOnly && (kind !== 'Serie' || !lcSacIsOntSerial(chosen))) return false;
     if (!chosen || (kind === 'UA' && !/^\d{7,18}$/.test(chosen))) return false;
     job.input.value = chosen;
     job.input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -5859,7 +5872,7 @@ container.setAttribute('data-darkreader-ignore', '');
           if (job.ontOnly) job.input.form?.requestSubmit();
         }
         else showToast(job.ontOnly
-          ? 'No encontré una serie ONT de 16 caracteres que empiece con 4 o 5. Selecciona la etiqueta completa y procura que el texto quede derecho.'
+          ? 'No encontré una serie ONT válida (normalmente 16 caracteres). Selecciona la etiqueta completa y procura que el texto quede derecho.'
           : 'No pude leer una MAC/serie clara en esa etiqueta. Intenta con la foto del equipo girada para que el texto quede derecho y con la etiqueta completa.', 'warning');
       } catch { showToast('No se pudo leer ese recorte. Intenta seleccionarlo otra vez.', 'warning'); }
       finally { lcStopOcr(job); }
@@ -6194,7 +6207,7 @@ container.setAttribute('data-darkreader-ignore', '');
       e.preventDefault();if(submit.disabled||isDisabledInThisTab)return;
       const value=normalizeSacSerial(serial.value);
       rows=[];filter.value='';paint();
-      if(!/^[45][A-Z0-9]{15}$/.test(value)){sacStatus(value.length!==16?'La serie ONT debe tener 16 caracteres.':'La serie ONT debe iniciar con 4 o 5.','error');return;}
+      if(!lcSacIsOntSerial(value)){sacStatus(value.length<15?'La serie ONT está incompleta.':'La serie debe tener 16 caracteres (algunas ZTE usan 15) e iniciar con 4 o 5.','error');return;}
       serial.value=value;submit.disabled=true;const q=++sequence;sacStatus('Consultando historial…','loading');
       let timer;
       const response=await Promise.race([

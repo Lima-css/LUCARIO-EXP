@@ -1,7 +1,8 @@
 'use strict';
 // Lee solo identificadores del equipo. OCR.Space se usa como respaldo cuando el OCR local falla.
 const SERIAL_FORMATS=[
- /^(?:48575443|5A544547|414C434C)[0-9A-F]{8}$/,
+ /^(?:48575443|5A544547|414C434C)[0-9A-F]{7,8}$/,
+ /^53[0-9A-F]{13,14}$/,
  /^(?:HWTC|ZTEG|ALCL)[0-9A-F]{8}$/,
  /^(?:FHTT|MSTC|CMDC)[0-9A-Z]{6,14}$/,
  /^GZ\d{14}$/,
@@ -136,7 +137,7 @@ function addOcrText(pool,raw,pass,emtaHint=false) {
   const text=label ? line.slice(label[0].length).replace(/^\s*[:#= -]+\s*/,'') : line;
   const value=text.match(new RegExp('^('+serialBase+')(?![A-Z0-9-])'))?.[1]||'';
   // Los formatos conocidos tienen longitud exacta; no insertar un prefijo incompleto.
-  const allowGeneric=value&&/\d/.test(value)&&!macCode(value)&&!/^(?:HWTC|ZTEG|ALCL|ZTEATV|ZTEY|GZ|48575443|5A544547)/.test(value);
+  const allowGeneric=value&&/\d/.test(value)&&!macCode(value)&&!/^(?:HWTC|ZTEG|ALCL|ZTEATV|ZTEY|GZ|48575443|5A544547|53)/.test(value);
   if(label&&allowGeneric&&!(labels.skip.test(lines[i-1]||'')&&!labels.specific.test(line))){addRead(pool.serial,value,3,pass);if(device.model)pool.models.set(value,device);}
   const known=knownSerial(value)?value
     :text.match(/^(ZTEY[A-Z0-9]{3,7}\d{5,8})(?![A-Z0-9])/)?.[1]
@@ -358,6 +359,8 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
   const emtaHint=String(equipmentType).toUpperCase()==='EMTA';
   // Formatos conocidos y comprobados por el lector. Un código sin etiqueta nunca decide entre MAC.
   await readLabelBars(blob,pool,true);
+  const barcodeSerial=chooseLabel(pool,kind,true,emtaHint);
+  if((kind==='Serie'||kind==='equipo')&&barcodeSerial?.kind==='Serie'&&knownSerial(barcodeSerial.value))return barcodeSerial;
   if(kind==='Serie'||kind==='equipo'){
    let v=chooseLabel(pool,kind,true,emtaHint);
    if(kind==='Serie'&&v?.kind==='Serie'&&knownSerial(v.value))return v;
