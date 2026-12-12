@@ -1,8 +1,7 @@
 'use strict';
 // Motor OCR de LUCARIO: adaptación fiel del flujo de plantillas-extension (MIT, ver THIRD_PARTY_NOTICES.md).
-// Flujo del ZIP: imagen completa → preprocesado (escala, gris, contraste ×1.3) → una pasada local de Tesseract spa+eng
-// → texto → extractores por tipo de equipo (resolveTargetedExtraction). Sin pasadas extra, giros, reintentos ni
-// validaciones propias. Solo texto impreso: no hay códigos de barras ni servicios externos.
+// Flujo: OCR.Space con la imagen seleccionada → extractores por tipo de equipo (resolveTargetedExtraction).
+// Si OCR.Space no responde, usa Tesseract local como respaldo. No hay lectura de códigos de barras.
 // El texto reconocido y la tecnología se devuelven a la página para uso interno; no se muestran.
 const runtime=globalThis.chrome?.runtime;
 const here=file=>new URL(file,location.href).href;
@@ -428,7 +427,7 @@ return { kind: 'unknown', serial: '', model: '' };
 // ---- Nube OCR.Space (plantillas-extension, sin cambios de lógica) ----
 // En Plantillas el motor local falla en la extensión (su Tesseract intenta cargar el worker desde un CDN que la CSP
 // bloquea) y recognizeCanvasText cae siempre a esta ruta: el texto que ven sus extractores sale de OCR.Space.
-// La clave NO está en el código: la escribe cada persona en el popup y se guarda solo en chrome.storage.local.
+// La clave integrada llega desde el puente de la extensión; las fotos se procesan en OCR.Space.
 async function queryOCRSpaceAPI(dataUrl, apiKey, engine = '1') {
 const formData = new FormData();
 formData.append('base64Image', dataUrl);

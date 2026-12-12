@@ -68,7 +68,7 @@ docs/                guía de pruebas y notas de referencia
 
 ## 🔒 Privacidad y uso responsable
 
-- **OCR.** Por defecto el escaneo es local (Tesseract.js) y la foto no sale del navegador. Si guardas tu clave personal de OCR.Space en el popup, el escaneo usa ese servicio como en Plantillas y la foto escaneada se envía a `api.ocr.space`. La clave se guarda solo en tu navegador (`chrome.storage.local`), nunca en el código. No se leen códigos de barras.
+- **OCR.** El escaneo envía la imagen seleccionada a OCR.Space usando la clave integrada en la extensión; si el servicio falla, usa Tesseract.js local como respaldo. Las imágenes enviadas se procesan en `api.ocr.space`. No se leen códigos de barras.
 - La extensión puede enviar mensajes y cerrar tickets. Úsala solo con autorización y verifica el ticket antes de confirmar acciones.
 - No incluyas datos de clientes ni credenciales en capturas, muestras o paquetes compartidos.
 
