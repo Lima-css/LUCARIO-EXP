@@ -260,16 +260,34 @@ function visibleValue(raw,kind,ouiHfc={}){
  const known=one(new Set([...tokens].filter(knownSerial)));
  // Con un tipo de equipo elegido se acepta una única cadena alfanumérica sin prefijo conocido incompleto;
  // una cadena solo numérica o un MAC nunca se toman como serie.
- const generic=kind==='Serie'?one(new Set([...tokens].filter(t=>t.length>=10&&/\d/.test(t)&&/[A-Z]/.test(t)&&!/^[A-F0-9]{12}$/.test(t)&&!KNOWN_PREFIX.test(t)))):'';
+ const generic=kind==='Serie'?one(new Set([...tokens].filter(t=>t.length>=12&&(t.match(/\d/g)||[]).length>=7&&/[A-Z]/.test(t)&&!/^[A-F0-9]{12}$/.test(t)&&!KNOWN_PREFIX.test(t)))):'';
  const value=known||generic;
  return value?{ok:true,kind:'Serie',value,...(device.model?device:{})}:null;
+}
+// Series hexadecimales de 16 caracteres (Huawei 48575443…, ZTE 5A544547…): si el OCR mete o confunde un
+// carácter no hexadecimal en la parte variable, se corrige solo cuando el resultado válido es único.
+const HEX_CONFUSION={O:'0',Q:'0',D:'0',I:'1',L:'1',S:'5',Z:'2',G:'6',B:'8'};
+function repairHexSerial(token){
+ const m=/^(48575443|5A544547)([A-Z0-9]{7,10})$/.exec(token);
+ if(!m||/^[0-9A-F]+$/.test(m[2])&&m[2].length===8)return token;
+ const tail=m[2],options=new Set(),valid=t=>/^[0-9A-F]{8}$/.test(t);
+ if(tail.length===8){
+  const fixed=[...tail].map(c=>/[0-9A-F]/.test(c)?c:HEX_CONFUSION[c]||c).join('');
+  if(valid(fixed))options.add(fixed);
+ }else if(tail.length===9){
+  for(let i=0;i<9;i++){const t=tail.slice(0,i)+tail.slice(i+1);if(valid(t)&&!/[0-9A-F]/.test(tail[i]))options.add(t);}
+ }
+ return options.size===1?m[1]+[...options][0]:token;
+}
+function repairSerialText(text){
+ return String(text||'').replace(/[A-Z0-9]{15,18}/gi,t=>{const up=t.toUpperCase(),fixed=repairHexSerial(up);return fixed===up?t:fixed;});
 }
 function normalizeSerial(token){return /^ZTEO(?=[A-Z0-9]{8,})/.test(token)?'ZTE0'+token.slice(4):token;}
 const KNOWN_PREFIX=/^(?:HWTC|ZTE|ALCL|GZ|48575443|5A544547|FHTT|MSTC|CMDC)/;
 // ---- OCR de texto visible ----
 // Las franjas de barras se borran como imagen antes del OCR porque confunden la segmentación por líneas.
 // Nunca se decodifican: el valor sale siempre de los caracteres impresos.
-function renderRotated(image,angle,scale,region,filter=''){
+function renderRotated(image,angle,scale,region,filter='',tilt=0){
  const sw=image.width*scale,sh=image.height*scale,turned=Math.abs(angle)===90;
  const W=turned?sh:sw,H=turned?sw:sh,r=region||{x:0,y:0,w:W,h:H};
  const canvas=document.createElement('canvas');
@@ -278,7 +296,7 @@ function renderRotated(image,angle,scale,region,filter=''){
  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
  if(filter)ctx.filter=filter;
- ctx.translate(-r.x,-r.y);ctx.translate(W/2,H/2);ctx.rotate(angle*Math.PI/180);
+ ctx.translate(-r.x,-r.y);ctx.translate(W/2,H/2);ctx.rotate((angle+tilt)*Math.PI/180);
  ctx.drawImage(image,-sw/2,-sh/2,sw,sh);
  return canvas;
 }
@@ -333,7 +351,37 @@ function localThreshold(gray,W,H){
  }
  return out;
 }
-function finishCanvas(canvas,{contrast=false,local=false,bars=true}={}){
+// Estima la inclinación del texto (grados): la que da filas más contrastadas al proyectar los píxeles oscuros.
+function estimateTilt(canvas){
+ const k=Math.min(1,320/Math.max(canvas.width,canvas.height));
+ const w=Math.max(8,Math.round(canvas.width*k)),h=Math.max(8,Math.round(canvas.height*k));
+ const small=document.createElement('canvas');small.width=w;small.height=h;
+ const sctx=small.getContext('2d',{willReadFrequently:true});sctx.drawImage(canvas,0,0,w,h);
+ const data=sctx.getImageData(0,0,w,h).data,dark=[];
+ let mean=0;for(let i=0;i<data.length;i+=4)mean+=data[i];mean/=data.length/4;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(data[(y*w+x)*4]<mean*.8)dark.push(x,y);
+ if(dark.length<40)return 0;
+ let best=0,bestScore=-1;
+ for(let deg=-10;deg<=10;deg+=2){
+  const t=deg*Math.PI/180,sin=Math.sin(t),cos=Math.cos(t),rows=new Float32Array(h*2);
+  for(let i=0;i<dark.length;i+=2){const y=Math.round((dark[i+1]-h/2)*cos-(dark[i]-w/2)*sin+h);if(y>=0&&y<rows.length)rows[y]++;}
+  let score=0;for(let y=1;y<rows.length;y++)score+=(rows[y]-rows[y-1])**2;
+  if(score>bestScore){bestScore=score;best=deg;}
+ }
+ return best;
+}
+function sharpen(gray,W,H){
+ // Máscara de enfoque con desenfoque de caja 3x3.
+ const out=new Uint8Array(gray.length);
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  let sum=0,n=0;
+  for(let dy=-1;dy<=1;dy++){const yy=y+dy;if(yy<0||yy>=H)continue;for(let dx=-1;dx<=1;dx++){const xx=x+dx;if(xx<0||xx>=W)continue;sum+=gray[yy*W+xx];n++;}}
+  const v=gray[y*W+x],r=v+1.2*(v-sum/n);
+  out[y*W+x]=r<0?0:r>255?255:r;
+ }
+ return out;
+}
+function finishCanvas(canvas,{contrast=false,local=false,bars=true,sharp=false}={}){
  const ctx=canvas.getContext('2d',{willReadFrequently:true});
  const W=canvas.width,H=canvas.height,pixels=ctx.getImageData(0,0,W,H),a=pixels.data;
  const gray=new Uint8Array(W*H),hist=new Uint32Array(256);
@@ -348,14 +396,17 @@ function finishCanvas(canvas,{contrast=false,local=false,bars=true}={}){
   }
  }
  if(bars)eraseBarBands(gray,W,H,hist);
+ if(sharp)gray.set(sharpen(gray,W,H));
  const final=local?localThreshold(gray,W,H):gray;
  for(let i=0,j=0;i<a.length;i+=4,j++)a[i]=a[i+1]=a[i+2]=final[j];
  ctx.putImageData(pixels,0,0);
  return canvas;
 }
-function textCanvas(image,{angle=0,max=1000,contrast=false,local=false,bars=true,zoom=2}={}){
+function textCanvas(image,{angle=0,max=1000,contrast=false,local=false,bars=true,zoom=2,sharp=false,tilt=false}={}){
  const scale=Math.min(zoom,max/Math.max(image.width,image.height));
- const canvas=finishCanvas(renderRotated(image,angle,scale),{contrast,local,bars});
+ let base=renderRotated(image,angle,scale),skew=0;
+ if(tilt){skew=-estimateTilt(base);if(skew)base=renderRotated(image,angle,scale,null,'',skew);}
+ const canvas=finishCanvas(base,{contrast,local,bars,sharp});
  canvas.lcScale=scale;canvas.lcAngle=angle;
  return canvas;
 }
@@ -367,21 +418,27 @@ async function recognizeText(worker,canvas,psm){
 // Flujo de lectura: una pasada rápida y, si hace falta, pasadas distintas hasta lograr un valor fiable.
 // Un valor se muestra si su palabra tiene confianza suficiente o si dos pasadas distintas coinciden;
 // un valor dudoso de una sola pasada no se devuelve. Se lee solo texto: no hay lectura de códigos de barras.
+// Primero las pasadas baratas; las variantes costosas (realce, enfoque, corrección de inclinación y giros)
+// solo se usan si ninguna pasada anterior dio una serie o C MAC válida, sea cual sea su confianza.
 const SCAN_STAGES=[
  {angle:0,max:1000,bars:false},
  {angle:0,max:1400,bars:false,contrast:true,zoom:3},
  {angle:0,max:1000},
  {angle:0,max:1000,local:true},
- {angle:180,max:800},{angle:90,max:800},{angle:-90,max:800}
+ {angle:0,max:1400,bars:false,contrast:true,sharp:true,tilt:true,zoom:3},
+ {angle:0,max:1200,bars:false,local:true,sharp:true,tilt:true,zoom:3},
+ {angle:180,max:1000,bars:false},{angle:90,max:1000,bars:false},{angle:-90,max:1000,bars:false},
+ {angle:180,max:1400,bars:false,contrast:true,sharp:true,tilt:true,zoom:3}
 ];
 const TALL_STAGES=[
  {angle:-90,max:1000,bars:false},{angle:90,max:1000,bars:false},
  {angle:-90,max:1400,bars:false,contrast:true,zoom:3},{angle:90,max:1400,bars:false,contrast:true,zoom:3},
- {angle:-90,max:1000},{angle:90,max:1000}
+ {angle:-90,max:1000},{angle:90,max:1000},
+ {angle:-90,max:1400,bars:false,contrast:true,sharp:true,tilt:true,zoom:3},{angle:90,max:1400,bars:false,contrast:true,sharp:true,tilt:true,zoom:3},
+ {angle:0,max:1000,bars:false},{angle:180,max:1000,bars:false}
 ];
-const ROTATE_BELOW_CONFIDENCE=45;
 // Tiempo máximo de pasadas locales antes de pasar al respaldo (ms).
-const LOCAL_BUDGET_MS=1800;
+const LOCAL_BUDGET_MS=3500;
 // Umbral empírico (confianza 0-100 de Tesseract para la palabra del valor).
 const MIN_WORD_CONFIDENCE=80;
 function wordConfidence(data,value){
@@ -420,15 +477,15 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
   for(const [index,st] of stages.entries()){
    if(index>0&&performance.now()-started>LOCAL_BUDGET_MS)break;
    // Girar solo si el texto en posición normal no se entiende; el realce solo si hay texto legible.
-   if(st.angle!==0&&!tall&&confidence>=ROTATE_BELOW_CONFIDENCE)continue;
    if(st.minConfidence&&confidence<st.minConfidence)continue;
    const canvas=textCanvas(image,st);
    const result=await recognizeText(worker,canvas,canvas.width/canvas.height>=6?7:6);
    confidence=Math.max(confidence,result.confidence||0);
    const pool=scanCandidates(ouiHfc);
-   addOcrText(pool,result.text,'text'+index,emtaHint);
+   const text=repairSerialText(result.text);
+   addOcrText(pool,text,'text'+index,emtaHint);
    let read=chooseLabel(pool,kind,true,emtaHint);
-   const seen_=visibleValue(result.text,kind,ouiHfc);
+   const seen_=visibleValue(text,kind,ouiHfc);
    if(usable(seen_)&&(!usable(read)||(seen_.kind==='Serie'&&knownSerial(seen_.value)&&!knownSerial(read.value))))read=seen_;
    if(!usable(read))continue;
    if(read.kind==='Serie')read={...read,value:normalizeSerial(read.value)};
