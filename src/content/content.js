@@ -3733,8 +3733,12 @@
     if(!host||host.hidden||lcModes.mode!=='fields')return null;
     return lcModes.entries.find(e=>e.equipment&&e.prepare&&/^(?:EQUIPOS\s+(?:A\s+)?INSTALAR|EQUIPOS\s+ACTIVADOS)$/.test(e.label)&&e.group&&!e.group.hidden)||null;
   }
+  // Vista "A instalar" de TOA (conteo de equipos y botón para preparar filas): desactivada por ahora.
+  // Cambiar a true para volver a mostrarla; el resto del código no se tocó.
+  const LC_TOA_EQUIPMENT_VIEW = false;
   function lcRenderToaEquipment(sot,value,busy) {
     const pane=document.getElementById('lc-toa-equipment');if(!pane)return;
+    if(!LC_TOA_EQUIPMENT_VIEW){pane.hidden=true;return;}
     const data=value?.equipment;
     const ticket=lcCurrentTicket();
     const same=Boolean(sot&&ticket&&tplSotFor(ticket)===String(sot));
