@@ -425,6 +425,80 @@ tech: 'hfc'
 return { kind: 'unknown', serial: '', model: '' };
 }
 
+// ---- Nube OCR.Space (plantillas-extension, sin cambios de lógica) ----
+// En Plantillas el motor local falla en la extensión (su Tesseract intenta cargar el worker desde un CDN que la CSP
+// bloquea) y recognizeCanvasText cae siempre a esta ruta: el texto que ven sus extractores sale de OCR.Space.
+// La clave NO está en el código: la escribe cada persona en el popup y se guarda solo en chrome.storage.local.
+async function queryOCRSpaceAPI(dataUrl, apiKey, engine = '1') {
+const formData = new FormData();
+formData.append('base64Image', dataUrl);
+formData.append('language', 'eng');
+formData.append('isOverlayRequired', 'false');
+formData.append('OCREngine', engine);
+formData.append('scale', 'true');
+formData.append('apikey', apiKey);
+const controller = new AbortController();
+const timeoutId = setTimeout(() => controller.abort(), 14000);
+try {
+const response = await fetch('https://api.ocr.space/parse/image', {
+method: 'POST',
+body: formData,
+headers: { 'apikey': apiKey },
+signal: controller.signal
+});
+clearTimeout(timeoutId);
+if (!response.ok) {
+if (response.status === 503) {
+throw new Error('503: Servidor de OCR.Space temporalmente saturado.');
+}
+throw new Error(`HTTP ${response.status}`);
+}
+const json = await response.json();
+if (json.IsErroredOnProcessing) {
+const errMsg = (json.ErrorMessage && json.ErrorMessage.length > 0) ? json.ErrorMessage[0] : '';
+throw new Error(errMsg || 'Error en procesamiento de OCR.Space');
+}
+return (json.ParsedResults && json.ParsedResults.length > 0) ? (json.ParsedResults[0].ParsedText || '') : '';
+} catch (err) {
+clearTimeout(timeoutId);
+throw err;
+}
+}
+async function processCloudOCRSimple(croppedCanvas, cloudKey) {
+const maxDim = 1200;
+let finalCanvas = croppedCanvas;
+if (croppedCanvas.width > maxDim || croppedCanvas.height > maxDim) {
+const scale = maxDim / Math.max(croppedCanvas.width, croppedCanvas.height);
+const resized = document.createElement('canvas');
+resized.width = Math.round(croppedCanvas.width * scale);
+resized.height = Math.round(croppedCanvas.height * scale);
+const ctx = resized.getContext('2d');
+ctx.drawImage(croppedCanvas, 0, 0, resized.width, resized.height);
+finalCanvas = resized;
+}
+const dataUrl = finalCanvas.toDataURL('image/jpeg', 0.85);
+const keysToTry = cloudKey ? [cloudKey] : [];
+let lastError = null;
+for (const key of keysToTry) {
+try {
+return await queryOCRSpaceAPI(dataUrl, key, '1');
+} catch (err) {
+console.warn(`Intento de nube con clave ${key} falló:`, err.message);
+lastError = err;
+if (err.message.includes('503')) break;
+}
+}
+throw lastError || new Error('No se pudo completar el escaneo en la nube.');
+}
+async function recognizeCanvasText(canvas, cloudKey) {
+ if (cloudKey) {
+  try { return await processCloudOCRSimple(canvas, cloudKey); }
+  catch (err) { /* sin red o clave inválida: se usa el motor local */ }
+ }
+ const res = await (await getWorker()).recognize(preprocessCanvasForOCR(canvas));
+ return (res && res.data && res.data.text) ? res.data.text : '';
+}
+
 // ---- Adaptación a Lucario ----
 // Tipo elegido en la interfaz → "target" de Plantillas. Tecnología: EMTA y deco HFC = hfc; ONT = ftth.
 function targetFor(kind,type){
@@ -448,7 +522,7 @@ function toLucario(x,rawText){
  }
  return null;
 }
-async function scanMessage({kind,mime,base64,equipmentType=''}){
+async function scanMessage({kind,mime,base64,equipmentType='',ocrSpaceKey=''}){
  if(busy)return {ok:false};
  busy=true;let bitmap=null;const t0=performance.now();let ocrMs=0;
  const done=r=>({...r,ocrMs:Math.round(ocrMs),totalMs:Math.round(performance.now()-t0)});
@@ -456,13 +530,13 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
   if(!['Serie','MAC','UA','equipo'].includes(kind)||kind==='UA')return {ok:false};
   const bytes=Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
   bitmap=await createImageBitmap(new Blob([bytes],{type:mime}));
-  const [,worker]=await Promise.all([loadHfcOui(),getWorker()]);
+  await loadHfcOui();
+  if(!workerPromise)getWorker().catch(()=>{});
   const source=document.createElement('canvas');source.width=bitmap.width;source.height=bitmap.height;
   source.getContext('2d').drawImage(bitmap,0,0);
   const t1=performance.now();
-  const res=await worker.recognize(preprocessCanvasForOCR(source));
+  const rawText=((await recognizeCanvasText(source,/^[A-Za-z0-9]{8,40}$/.test(String(ocrSpaceKey))?String(ocrSpaceKey):''))||'').trim();
   ocrMs=performance.now()-t1;
-  const rawText=((res&&res.data&&res.data.text)||'').trim();
   const t=String(equipmentType||'').toUpperCase();
   CURRENT_TECH=t==='EMTA'||t==='DECO HFC'?'hfc':t==='ONT'?'ftth':'';
   const target=targetFor(kind,t);

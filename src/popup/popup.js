@@ -12,6 +12,20 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (e) {}
   }
 
+  // Clave personal de OCR.Space: solo en chrome.storage.local; nunca se escribe en el código ni en Git.
+  const keyInput = document.getElementById('ocr-key');
+  const keySave = document.getElementById('ocr-key-save');
+  const keyHint = document.getElementById('ocr-key-hint');
+  if (keyInput && keySave && chrome?.storage?.local) {
+    chrome.storage.local.get('lcOcrSpaceKey', data => { if (data?.lcOcrSpaceKey) keyInput.placeholder = 'Clave guardada (escribe para cambiarla)'; });
+    keySave.addEventListener('click', () => {
+      const value = keyInput.value.trim();
+      if (value && !/^[A-Za-z0-9]{8,40}$/.test(value)) { keyHint.textContent = 'La clave debe tener de 8 a 40 letras o números.'; return; }
+      const done = () => { keyInput.value = ''; keyHint.textContent = value ? 'Clave guardada. Las fotos escaneadas se envían a OCR.Space.' : 'Clave borrada. El escaneo es local.'; };
+      if (value) chrome.storage.local.set({ lcOcrSpaceKey: value }, done); else chrome.storage.local.remove('lcOcrSpaceKey', done);
+    });
+  }
+
   let currentTabId = null;
   let isTabActive = true;
 

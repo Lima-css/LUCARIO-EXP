@@ -84,7 +84,9 @@ async function lcRunAction(req,sender){
      typeof req.base64!=='string'||!req.base64.length||req.base64.length>16*1024*1024||req.base64.length%4!==0||
      !chrome.offscreen?.createDocument)return {ok:false};
   await lucarioEnsureOcrDocument();
+  const stored=(await chrome.storage.local.get('lcOcrSpaceKey')).lcOcrSpaceKey;
   return (await chrome.runtime.sendMessage({
+   ocrSpaceKey:/^[A-Za-z0-9]{8,40}$/.test(String(stored||''))?String(stored):'',
    action:'lucarioLocalOcrEngine',mime:req.mime,base64:req.base64,kind:req.kind,
    equipmentType:/^[A-Z0-9 ]{0,24}$/.test(String(req.equipmentType||''))?String(req.equipmentType||''):''
   }))||{ok:false};
