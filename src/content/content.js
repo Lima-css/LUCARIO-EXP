@@ -3987,7 +3987,7 @@
     plan: ['TICKET: {TICKET}', TPL_HEAD + 'CAMBIO DE PLAN', '', 'EQUIPOS ACTIVOS: ', '', 'EQUIPOS RETIRAR: ', '', 'EQUIPOS INSTALAR: ', '', 'ESTADO: ATENDIDO', TPL_WHO].join('\n'),
     equipo: ['TICKET: {TICKET}', TPL_HEAD + 'CAMBIO DE EQUIPO', 'EQUIPOS RETIRAR: ', '', 'EQUIPOS INSTALAR: ', '', 'CODIGO DE AUT.: ', 'ESTADO:  ACTIVADO', 'REALIZADO POR: {ASESOR}'].join('\n'),
     mesh: ['TICKET: {TICKET}', TPL_HEAD + 'ACTIVACION MESH', 'SERIE REPETIDOR: ', 'ESTADO: REGISTRADO', TPL_WHO].join('\n'),
-    reenvio: ['TICKET: {TICKET}', TPL_HEAD + 'REENVÍO', 'EQUIPOS CON REENVIO DE SEÑAL: ', '', 'CONFORMIDAD:  EXITOSO', TPL_WHO].join('\n'),
+    reenvio: ['TICKET: {TICKET}', TPL_HEAD + 'REENVÍO', 'EQUIPOS CON REENVIO DE SEÑAL: ', '', 'CONFORMIDAD:  ATENDIDO', TPL_WHO].join('\n'),
     traslado: ['TICKET: {TICKET}', TPL_HEAD + 'TRASLADO EXTERNO', 'EQUIPOS ACTIVADOS: ', '', 'ESTADO:  ACTIVADO', TPL_WHO].join('\n'),
     traslado_interno: ['TICKET: {TICKET}', TPL_HEAD + 'TRASLADO INTERNO', 'EQUIPOS ACTIVADOS: ', '', 'ESTADO:  ACTIVADO', TPL_WHO].join('\n'),
     desactivacion_mesh: ['TICKET: {TICKET}', TPL_HEAD + 'DESACTIVACION MESH', 'SERIE REPETIDOR: ', 'ESTADO: ATENDIDO', TPL_WHO].join('\n'),
@@ -6031,8 +6031,37 @@ container.setAttribute('data-darkreader-ignore', '');
       }).join('\n')});
       return;
     }
+    const LC_CONF=['ATENDIDO','PENDIENTE','PENDIENTE - DERIVADO A SISTEMAS','PENDIENTE - DERIVADO A SISTEMAS CATV','PENDIENTE - DERIVADO A CONMUTACION','PENDIENTE - INCIDENCIA PARCIAL EN APLICATIVO SGA','PENDIENTE - AVERIA MASIVA'];
+    if(key==='reenvio'){
+      const ci=lines.findIndex(x=>/^CONFORMIDAD:/i.test(x));
+      if(ci>=0&&!lines.some(x=>/^OBS:/i.test(x)))lines.splice(ci+1,0,'OBS: ');
+    }
     lines.forEach((line,index)=>{
       const parts=line.match(/^([^:]{2,45}):\s*(.*)$/);
+      if(key==='reenvio'&&parts&&/^CONFORMIDAD$/i.test(parts[1])){
+        const row=document.createElement('div');row.className='lc-template-field';
+        const title=document.createElement('label');title.textContent='CONFORMIDAD';
+        const sel=document.createElement('select');sel.className='tpl-select';sel.id='lc-fill-'+index;title.htmlFor=sel.id;
+        LC_CONF.forEach(v=>sel.add(new Option(v,v)));
+        const cur=String(typeof localDraft[index]==='string'?localDraft[index]:parts[2]).trim().toUpperCase();
+        sel.value=LC_CONF.includes(cur)?cur:'ATENDIDO';
+        row.append(title,sel);host.append(row);
+        lcModes.entries.push({index,label:'CONFORMIDAD',multiline:true,state:()=>sel.value,get:()=>'CONFORMIDAD:  '+sel.value});
+        lcModes.confSelect=sel;
+        return;
+      }
+      if(key==='reenvio'&&parts&&/^OBS$/i.test(parts[1])){
+        const row=document.createElement('div');row.className='lc-template-field';
+        const title=document.createElement('label');title.textContent='OBS';
+        const inp=document.createElement('input');inp.className='lc-auth-input';inp.autocomplete='off';inp.id='lc-fill-'+index;title.htmlFor=inp.id;
+        inp.style.textTransform='uppercase';inp.value=typeof localDraft[index]==='string'?localDraft[index]:'';
+        title.htmlFor=inp.id;row.append(title,inp);host.append(row);
+        const sel=lcModes.confSelect;
+        const sync=()=>{row.hidden=!/^PENDIENTE/.test(sel?.value||'');};
+        sync();sel?.addEventListener('change',sync);
+        lcModes.entries.push({index,label:'OBS',state:()=>inp.value,get:()=>/^PENDIENTE/.test(sel?.value||'')?inp.value.trim().toUpperCase():''});
+        return;
+      }
       if(!parts||/^(?:N\. TICKET|TICKET|REALIZADO POR|ESTADO|CONFORMIDAD)$/i.test(parts[1]))return;
       const label=parts[1], equipment=/^EQUIPOS?\b/i.test(label);
       if((key==='mesh'||key==='desactivacion_mesh')&&/^SERIE\s+REPETIDOR$/i.test(label)){

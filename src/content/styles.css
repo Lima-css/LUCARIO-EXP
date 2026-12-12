@@ -1723,3 +1723,4 @@ img.lc-ocr-photo-highlight{outline:2px solid #8ee8ff!important;outline-offset:2p
 #lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row[data-role="main"]>button[aria-label="Quitar este equipo"]{display:none}
 #lc-template-assist .lc-eq-addbar{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:4px}
 #lc-template-assist .lc-eq-add{min-height:30px;border:1px dashed #3b627e;border-radius:7px;background:#182e43;color:var(--lc-accent);font:700 12px/1.2 system-ui,sans-serif;cursor:pointer}
+.lc-template-field[hidden]{display:none!important}
