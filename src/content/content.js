@@ -5607,6 +5607,8 @@ container.setAttribute('data-darkreader-ignore', '');
   // Plantillas: una sola resolución de gestión para ambos modos.
   const lcModes = { mode:'simple', rendered:'', entries:[] };
   let lcOcrJob = null;
+  // Último resultado del OCR (texto reconocido, tecnología, serie y modelo). Solo uso interno: no se muestra.
+  let lcOcrLast = null;
   const lcOcrTypes = ['Serie', 'MAC', 'UA', 'equipo'];
   const LC_OCR_MAX = 12 * 1024 * 1024;
   function lcCurrentTicket() { return String(reduxSelectedTicketNum || getCurrentTicketNumber() || ''); }
@@ -5758,7 +5760,7 @@ container.setAttribute('data-darkreader-ignore', '');
         const emta = [...selects[0].options].find(option => option.value === 'EMTA');
         if (emta) { selects[0].value = emta.value; selects[0].dispatchEvent(new Event('change', { bubbles: true })); }
       }
-      if (kind === 'MAC' && result.model && selects[1]) {
+      if (result.model && selects[1]) {
         const target = String(result.model).toUpperCase().replace(/[^A-Z0-9]/g, '');
         const modelOption = [...selects[1].options].find(option => {
           const value = String(option.value).toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -5823,6 +5825,7 @@ container.setAttribute('data-darkreader-ignore', '');
         const result = await chrome.runtime.sendMessage({
           action: 'lcScanChatPhoto', mime: photo.type, base64, kind: job.kind, equipmentType: job.equipmentType
         });
+        lcOcrLast = { rawText: String(result?.rawText || ''), tech: String(result?.tech || ''), value: result?.value || '', model: result?.model || '' };
         if (lcApplySilentOcr(job,result)) {
           const equipment = job.detectedType ? ` · ${job.detectedType}${job.detectedModel ? `: ${job.detectedModel}` : ''}` : '';
           showToast(`${result.engine==='OCR.Space'?'OCR en nube aplicado':'Escaneo aplicado'}${equipment}. Revisa el resultado.`, 'info');

@@ -1,54 +1,12 @@
 'use strict';
-// Motor OCR de LUCARIO. La lectura (preprocesado → Tesseract spa+eng → extractores por tipo de equipo) está
-// adaptada de plantillas-extension (MIT, ver THIRD_PARTY_NOTICES.md). Una pasada rápida y, si falla, un único
-// reintento sin franjas de barras. Solo se lee texto impreso: no hay códigos de barras ni servicios externos.
-const SERIAL_FORMATS=[
- /^(?:48575443|5A544547)[0-9A-F]{8}$/,
- /^414C434C[0-9A-F]{7,9}$/,
- /^53[0-9A-F]{13,14}$/,
- /^(?:HWTC|ZTEG|ALCL)[0-9A-F]{8}$/,
- /^(?:FHTT|MSTC|CMDC)[0-9A-Z]{6,14}$/,
- /^GZ\d{14}$/,
- /^ZTEATV\d{11}$/,
- /^ZTE[Y0](?=[A-Z0-9]{8,14}$)(?=[A-Z0-9]*\d)[A-Z0-9]+$/
-];
-const knownSerial=s=>SERIAL_FORMATS.some(re=>re.test(s));
-const HFC_TEXT_MODEL_MATCHERS=[
- ['FAST3890V3 CM',/(?:F[@A]ST|FAST)\s*3890(?:\s*V3)?\b/i],
- ['FAST3686V2.2 CM',/(?:F[@A]ST|FAST)\s*3686\s*V2[.\s]*2\b/i],
- ['F@ST3686 CM',/(?:F[@A]ST|FAST)\s*3686\b/i],
- ['CGA4233CLP2 CM',/\bCGA\s*4233(?:CLP2)?\b/i],
- ['CGA2121 CM',/\bCGA\s*2121\b/i],
- ['TG3442A CM',/\bTG\s*3442A?\b/i],
- ['TG2482AL CM',/\bTG\s*2482(?:AL)?\b/i],
- ['Infinity601 CM',/\bINFINITY\s*601\b/i],
- ['TG862A',/\bTG\s*862A\b/i],['TG862G',/\bTG\s*862G?\b/i],
- ['DPC3928S',/\bDPC\s*3928S?\b/i],['DPQ3925',/\bDPQ\s*3925\b/i],
- ['TC7300',/\bTC\s*7300\b/i],['DPC3940L',/\bDPC\s*3940L?\b/i]
-];
-const DEVICE_TEXT_MODEL_MATCHERS=[
- ['HG8145X6-10','ONT',/(?:[HE]G)?8145\s*X6\s*[-–]?\s*10\b|\bX6\s*[-–]?\s*10\b/i],
- ['HG8145X6-13','ONT',/(?:[HE]G)?8145\s*X6\s*[-–]?\s*13\b|\bX6\s*[-–]?\s*13\b/i],
- ['HG8245W5-6T','ONT',/(?:[HE]G)?8245\s*W5(?:\s*[-–]?\s*6T)?\b/i],
- ['HG8145V5','ONT',/(?:[HE]G)?8145\s*V5\b/i],
- ['F6600PV9.0.12','ONT',/\bF6600\s*P?(?:V9[.\s]*0[.\s]*12)?\b|\b6600P\b/i],
- ['F680V6.0.08','ONT',/\bF680(?:V6[.\s]*0[.\s]*08)?\b/i],
- ['F@ST5670v2','ONT',/(?:F[@A]ST|FAST)\s*5670(?:\s*V2)?\b/i],
- ['B866V2-H','DECO IPTV',/\bB866V2\s*[-_]?\s*H\b/i],
- ['B866V2','DECO IPTV',/\bB866V2\b/i],
- ['SEI800AMXPE','DECO IPTV',/\bSEI\s*800(?:\s*AMX(?:PE)?)?\b/i],
- ['DCX525','DECO HFC',/\bDCX\s*525\b/i],
- ['DTA 101','DECO HFC',/\bDTA\s*101\b/i],
- ['DCX700','DECO HFC',/\bDCX\s*700\b/i],
- ['REPETIDOR ZXHN H3601P 180000528400 ZTE','REPETIDOR',/\b(?:ZXHN\s*)?H3601P\b|\b180000528400\b/i],
- ['ROUTER K562E-10 50087708 HUAWEI','REPETIDOR',/\bK562E(?:\s*[-–]?\s*10)?\b|\b50087708\b/i]
-];
-
+// Motor OCR de LUCARIO: adaptación fiel del flujo de plantillas-extension (MIT, ver THIRD_PARTY_NOTICES.md).
+// Flujo del ZIP: imagen completa → preprocesado (escala, gris, contraste ×1.3) → una pasada local de Tesseract spa+eng
+// → texto → extractores por tipo de equipo (resolveTargetedExtraction). Sin pasadas extra, giros, reintentos ni
+// validaciones propias. Solo texto impreso: no hay códigos de barras ni servicios externos.
+// El texto reconocido y la tecnología se devuelven a la página para uso interno; no se muestran.
 const runtime=globalThis.chrome?.runtime;
 const here=file=>new URL(file,location.href).href;
-const MAX_SIDE=1100;
-let workerPromise=null,hfcOuiPromise=null,busy=false,workerParams='';
-
+let workerPromise=null,hfcOuiPromise=null,busy=false,OUI_HFC={},CURRENT_TECH='';
 async function loadHfcOui(){
  if(!hfcOuiPromise)hfcOuiPromise=(async()=>{
   try{
@@ -57,240 +15,461 @@ async function loadHfcOui(){
    const catalog=await response.json();return catalog.ouiHfc&&typeof catalog.ouiHfc==='object'?catalog.ouiHfc:{};
   }catch{return {};}
  })();
- return hfcOuiPromise;
+ OUI_HFC=await hfcOuiPromise;return OUI_HFC;
 }
+// Equivalentes de las funciones de la página de Plantillas que usan los extractores.
+window.resolverModeloHfcPorMac=mac=>OUI_HFC[String(mac||'').replace(/[^0-9A-F]/gi,'').slice(0,6).toUpperCase()]||'';
+window.getCurrentTech=()=>CURRENT_TECH;
 function getWorker(){
  if(!workerPromise)workerPromise=Tesseract.createWorker('spa+eng',Tesseract.OEM.LSTM_ONLY,{
   workerPath:here('worker.min.js'),corePath:here('tesseract-core-simd.wasm.js'),langPath:here('./'),workerBlobURL:false,cacheMethod:'write'
  }).catch(error=>{workerPromise=null;throw error;});
  return workerPromise;
 }
-async function recognize(canvas,psm){
- const worker=await getWorker();
- if(workerParams!==String(psm)){await worker.setParameters({tessedit_pageseg_mode:String(psm)});workerParams=String(psm);}
- return (await worker.recognize(canvas)).data.text||'';
-}
-
-// ---- Preprocesado (plantillas-extension): escala, gris y contraste. ----
-function preprocessCanvas(source){
- let scale=1;
- if(source.width<1200&&source.height<1200)scale=Math.min(2,1400/Math.max(source.width,source.height));
- else if(Math.max(source.width,source.height)>MAX_SIDE)scale=MAX_SIDE/Math.max(source.width,source.height);
- const canvas=document.createElement('canvas');
- canvas.width=Math.max(1,Math.round(source.width*scale));canvas.height=Math.max(1,Math.round(source.height*scale));
+// ---- preprocessCanvasForOCR (plantillas-extension) ----
+function preprocessCanvasForOCR(sourceCanvas){
+ const w=sourceCanvas.width,h=sourceCanvas.height;
+ const scale=(w<1200&&h<1200)?Math.min(2.0,1400/Math.max(w,h)):1.0;
+ const targetW=Math.round(w*scale),targetH=Math.round(h*scale);
+ const canvas=document.createElement('canvas');canvas.width=targetW;canvas.height=targetH;
  const ctx=canvas.getContext('2d',{willReadFrequently:true});
  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
- ctx.drawImage(source,0,0,canvas.width,canvas.height);
- const img=ctx.getImageData(0,0,canvas.width,canvas.height),d=img.data;
+ ctx.drawImage(sourceCanvas,0,0,targetW,targetH);
+ const imgData=ctx.getImageData(0,0,targetW,targetH),d=imgData.data;
  for(let i=0;i<d.length;i+=4){
-  const gray=.299*d[i]+.587*d[i+1]+.114*d[i+2];
-  const v=Math.max(0,Math.min(255,(gray-128)*1.3+128));
-  d[i]=d[i+1]=d[i+2]=v;
+  const gray=0.299*d[i]+0.587*d[i+1]+0.114*d[i+2];
+  let enhanced=(gray-128)*1.3+128;
+  if(enhanced<0)enhanced=0;if(enhanced>255)enhanced=255;
+  d[i]=d[i+1]=d[i+2]=enhanced;
  }
- ctx.putImageData(img,0,0);
+ ctx.putImageData(imgData,0,0);
  return canvas;
 }
-// Borra como imagen las franjas de barras (filas con mucha variación horizontal y casi ninguna vertical) para que no
-// confundan la segmentación de líneas de Tesseract. No se decodifican: solo se rellenan de blanco.
-function eraseBarRows(canvas){
- const W=canvas.width,H=canvas.height,ctx=canvas.getContext('2d',{willReadFrequently:true});
- const img=ctx.getImageData(0,0,W,H),d=img.data,K=3;
- const flag=new Uint8Array(H);
- for(let y=1;y<H-K;y++){
-  let h=0,v=0;
-  for(let x=1;x<W;x++){const a=y*W+x;h+=Math.abs(d[a*4]-d[(a-1)*4]);v+=Math.abs(d[a*4]-d[(a+K*W)*4]);}
-  h/=W-1;v/=W-1;
-  if(h>=10&&v<.3*h)flag[y]=1;
- }
- const minRun=Math.max(6,Math.round(H*.05));let y=0,erased=false;
- while(y<H){
-  if(!flag[y]){y++;continue;}
-  let e=y;while(e<H&&(flag[e]||(e+1<H&&flag[e+1])||(e+2<H&&flag[e+2])))e++;
-  if(e-y>=minRun){
-   for(let r=Math.max(0,y-2);r<Math.min(H,e+2);r++)for(let x=0;x<W;x++){const a=(r*W+x)*4;d[a]=d[a+1]=d[a+2]=255;}
-   erased=true;
-  }
-  y=e+1;
- }
- if(erased)ctx.putImageData(img,0,0);
- return canvas;
+// ---- Extractores y resolución por tipo (plantillas-extension, sin cambios de lógica) ----
+function normalizeHexMac(raw) {
+if (!raw) return '';
+const clean = String(raw).replace(/[oO]/g, '0').replace(/[^0-9A-Fa-f]/g, '').toUpperCase();
+if (clean.length !== 12 || !/^[0-9A-F]{12}$/.test(clean)) return '';
+return clean.match(/.{1,2}/g).join(':');
 }
-// ---- Extractores (plantillas-extension) ----
-function normalizeHexMac(raw,loose){
- // Con la etiqueta CM MAC delante se corrigen confusiones típicas de OCR (S→5, I/L→1, G→6, O/Q→0).
- const base=String(raw||'').toUpperCase().replace(/[\s:.\-]/g,'');
- const clean=(loose?base.replace(/[OQ]/g,'0').replace(/[IL]/g,'1').replace(/S/g,'5').replace(/G/g,'6'):base.replace(/O/g,'0')).replace(/[^0-9A-F]/g,'');
- return clean.length===12&&clean===(loose?base.replace(/[OQ]/g,'0').replace(/[IL]/g,'1').replace(/S/g,'5').replace(/G/g,'6'):base.replace(/O/g,'0'))?clean:'';
+function extractEmtaCmMac(rawText, allowBareFallback = false) {
+if (!rawText) return '';
+const text = String(rawText).toUpperCase();
+const macTokenRe = /([0-9A-FO]{2}(?:[:.\- \t]?[0-9A-FO]{2}){5}|[0-9A-FO]{4}\.[0-9A-FO]{4}\.[0-9A-FO]{4}|[0-9A-FO]{12})/i;
+const lines = text.split(/[\r\n]+/);
+const cmMacMatch = text.match(
+/(?:CM[\s._-]*MAC|CMAC|HFC[\s._-]*MAC|CABLE\s*MODEM\s*MAC|RF[\s._-]*MAC)(?:\s*\([^)\n]{1,30}\))?\s*[:;#=\-]?\s*([0-9A-FO]{2}(?:[:.\- \t]?[0-9A-FO]{2}){5}|[0-9A-FO]{4}\.[0-9A-FO]{4}\.[0-9A-FO]{4}|[0-9A-FO]{12})/i
+);
+if (cmMacMatch) {
+const fmt = normalizeHexMac(cmMacMatch[1]);
+if (fmt) return fmt;
 }
-const LOOSE_TOKEN='([0-9A-FOQILSG]{2}(?:[:.\\- \\t]?[0-9A-FOQILSG]{2}){5})';
-const MAC_TOKEN='([0-9A-FO]{2}(?:[:.\\- \\t]?[0-9A-FO]{2}){5}|[0-9A-FO]{4}\\.[0-9A-FO]{4}\\.[0-9A-FO]{4}|[0-9A-FO]{12})';
-const CM_LABEL='(?:C[ ._/-]*M?[ ._/-]*MAC|HFC[\\s._-]*MAC|CABLE\\s*MODEM\\s*MAC|DOCSIS\\s*MAC|RF[\\s._-]*MAC)(?:\\s+ADDR(?:ESS)?)?(?:\\s*\\([^)\\n]{1,30}\\))?';
-const AUX_MAC=/\b(?:E?MTA|VOICE|TEL(?:EFONIA)?|VOIP|WAN|CPE|GATEWAY|GW|ROUTER|ETH(?:ERNET)?|USB|LAN|WIFI|WLAN|HOST)[\s._-]*MAC\b/;
-function extractEmtaCmMac(rawText,allowBare,ouiHfc){
- const text=String(rawText||'').normalize('NFKC').toUpperCase();
- if(!text)return '';
- const lines=text.split(/[\r\n]+/);
- // 1) Etiqueta CM MAC / CMAC con su valor (misma línea o la siguiente). Es la fuente prioritaria.
- const labelRe=new RegExp('(?<![A-Z])'+CM_LABEL+'\\s*[:;#=\\-]?\\s*'+LOOSE_TOKEN);
- for(let i=0;i<lines.length;i++){
-  const line=lines[i],m=labelRe.exec(line);
-  if(m&&!AUX_MAC.test(line.slice(0,m.index+2))){const mac=normalizeHexMac(m[1],true);if(mac)return mac;}
-  if(new RegExp('(?<![A-Z])'+CM_LABEL+'\\s*[:;#=\\-]?\\s*$').test(line)&&lines[i+1]){
-   const next=new RegExp(LOOSE_TOKEN).exec(lines[i+1]);const mac=next&&normalizeHexMac(next[1],true);if(mac)return mac;
-  }
- }
- const clean=lines.filter(line=>!AUX_MAC.test(line)).join('\n');
- // 2) «MAC:» genérico fuera de las líneas auxiliares.
- const generic=new RegExp('(?:^|[\\s\\n])MAC(?:\\s*ADD(?:RESS)?)?(?:\\s*\\([^)\\n]{1,30}\\))?\\s*[:;#=\\-]?\\s*'+MAC_TOKEN).exec(clean);
- if(generic){const mac=normalizeHexMac(generic[1]);if(mac)return mac;}
- // 3) Una MAC con OUI de equipo HFC conocido.
- const tokens=clean.match(/\b(?:[0-9A-FO]{2}[:-]){5}[0-9A-FO]{2}\b|\b[0-9A-FO]{4}\.[0-9A-FO]{4}\.[0-9A-FO]{4}\b|\b[0-9A-FO]{12}\b/g)||[];
- // El modo de texto disperso puede partir una MAC en fragmentos («184859 663CB3»): se une solo si el OUI es conocido.
- const joined=clean.replace(/\s+/g,' ').match(/(?<![0-9A-Z])[0-9A-FO]{2,10}(?: [0-9A-FO]{2,10}){1,5}(?![0-9A-Z])/g)||[];
- const known=[...new Set(tokens.concat(joined).map(t=>normalizeHexMac(t)).filter(mac=>mac&&ouiHfc[mac.slice(0,6)]))];
- if(known.length===1)return known[0];
- // 4) Sin etiqueta ni OUI conocido solo se acepta si el tipo elegido es EMTA y hay una única cadena hexadecimal.
- if(allowBare){
-  const bare=[...new Set((clean.match(/\b[0-9A-FO]{12}\b/g)||[]).map(normalizeHexMac).filter(Boolean))];
-  if(bare.length===1)return bare[0];
- }
- return '';
+for (let i = 0; i < lines.length; i++) {
+const line = lines[i];
+if (/\b(?:CM[\s._-]*MAC|CMAC|HFC[\s._-]*MAC|CABLE\s*MODEM\s*MAC|RF[\s._-]*MAC)\b/i.test(line)) {
+const m = line.match(macTokenRe) || (lines[i + 1] ? lines[i + 1].match(macTokenRe) : null);
+if (m) {
+const fmt = normalizeHexMac(m[1]);
+if (fmt) return fmt;
 }
-// ¿La C MAC leída aparece justo después de la etiqueta CM MAC / CMAC?
-function hasCmLabel(text,mac){
- if(!mac)return false;
- const re=new RegExp('(?<![A-Z])'+CM_LABEL+'\\s*[:;#=\\-]?\\s*'+LOOSE_TOKEN);
- return String(text||'').normalize('NFKC').toUpperCase().split(/\r?\n/).some(l=>{const m=re.exec(l);return m&&normalizeHexMac(m[1],true)===mac;});
 }
-function extractOntData(rawText,allowBare){
- const text=String(rawText||'').toUpperCase(),out={serial:''};
- const hex=text.match(/\b((?:48575443|5A544547)[0-9A-FO]{8})\b/);
- if(hex)out.serial=hex[1].replace(/O/g,'0');
- else{
-  const vendor=text.match(/\b((?:HWTC|ZTEG|FHTT|ALCL|MSTC|CMDC)[0-9A-Z]{6,14})\b/);
-  if(vendor)out.serial=vendor[1];
-  else{
-   const labeled=text.match(/(?:GPON[\s._-]*S\/?N|PON[\s._-]*S\/?N|ONT[\s._-]*S\/?N|S\/?N|SN|SERIAL)[:\s;#=-]*([0-9A-Z]{8,20})\b/);
-   if(labeled)out.serial=labeled[1];
-   else if(allowBare){
-    const lines=text.split(/[\r\n]+/).map(l=>l.replace(/\s+/g,'')).filter(l=>/^[0-9A-Z]{12,20}$/.test(l)&&/\d/.test(l)&&/[G-Z]/.test(l));
-    if(lines.length===1)out.serial=lines[0];
-   }
-  }
- }
- return out;
 }
-function extractDecoData(rawText,hfc,allowBare){
- const text=String(rawText||'').toUpperCase(),out={serial:'',ua:''};
- if(hfc){
-  const ua=String(rawText||'').match(/(?:^|\b)(?:U\.?[ \t]*\/?[ \t]*A\.?|UNIT[ \t]+ADD(?:RESS)?)[:;#=\-\s]*([0-9A-Za-z]{2,6}(?:[ \t-][0-9A-Za-z]{2,6}){1,5}|[0-9A-Za-z]{10,24})(?=$|[ \t,;\r\n])/im);
-  if(ua)out.ua=ua[1].trim().replace(/\s*-\s*/g,'-').replace(/\s+/g,'-').toUpperCase();
-  const host=text.match(/(?:H[O0]ST[\s._-]*(?:S\/?[NM]|5\/?N|SERIAL(?:\s*NO\.?)?)|H\/?S\/?N|HSN)[:\s;#=-]*([0-9A-Z][0-9A-Z-]{5,22})/);
-  if(host)out.serial=host[1].replace(/[\s-]+/g,'');
-  return out;
- }
- const zte=text.match(/\b(ZTE[0-9A-Z]{6,22})\b/)||text.match(/\b2TE([0-9A-Z]{6,22})\b/);
- if(zte)out.serial=zte[0].startsWith('ZTE')?zte[1]:'ZTE'+zte[1];
- else{
-  const gz=text.match(/(?:STB[\s._-]*(?:S\/?N|SN|5N|SERIAL)|S\/?N|SN)[:\s;#=-]*(GZ[0-9A-Z]{6,22})\b/)||text.match(/\b(GZ[0-9A-Z]{6,22})\b/);
-  if(gz)out.serial=gz[1];
-  else{
-   const stb=text.match(/STB[\s._-]*(?:S\/?N|SN|5N|SERIAL)[:\s;#=-]*([0-9A-Z]{8,22})\b/);
-   if(stb)out.serial=stb[1];
-  }
- }
- return out;
+const nonAuxText = lines
+.filter(line => !/\b(?:E?MTA|VOICE|TEL(?:EFONIA)?|VOIP|WAN|CPE|GATEWAY|GW|ROUTER|ETH(?:ERNET)?|USB|LAN|WIFI|WLAN|HOST)[\s._-]*MAC\b/i.test(line))
+.join('\n');
+const genMacMatch = nonAuxText.match(
+/(?:^|[\s\n])MAC(?:\s*ADD(?:RESS)?)?(?:\s*\([^)\n]{1,30}\))?\s*[:;#=\-]?\s*([0-9A-FO]{2}(?:[:.\- \t]?[0-9A-FO]{2}){5}|[0-9A-FO]{4}\.[0-9A-FO]{4}\.[0-9A-FO]{4}|[0-9A-FO]{12})/i
+);
+if (genMacMatch) {
+const fmt = normalizeHexMac(genMacMatch[1]);
+if (fmt) return fmt;
 }
-function extractRepeaterData(rawText){
- const text=String(rawText||'').toUpperCase();
- const dsn=text.match(/\bD[\s._\/-]*(?:S\/?N|SN|5N)\b[:\s;#=-]*([0-9A-Z]{8,24})\b/);
- if(dsn)return {serial:dsn[1]};
- const zte=text.match(/\b(ZTE[0-9A-Z]{6,22})\b/);
- if(zte)return {serial:zte[1]};
- const hw=text.match(/\b((?:48575443|HWTC)[0-9A-Z]{8,14})\b/);
- if(hw)return {serial:hw[1].replace(/O/g,'0')};
- const sn=text.match(/(?:^|[\s\n])(?!D[\s._\/-]*SN)(?:S\/?N|SN)[:\s;#=-]*([0-9A-Z]{8,22})\b/);
- return {serial:sn?sn[1]:''};
+const allMacCandidates = nonAuxText.match(/\b(?:[0-9A-FO]{2}[:-]){5}[0-9A-FO]{2}\b|\b[0-9A-FO]{4}\.[0-9A-FO]{4}\.[0-9A-FO]{4}\b|\b[0-9A-FO]{12}\b/g) || [];
+const hfcMatches = [];
+for (const cand of allMacCandidates) {
+const fmt = normalizeHexMac(cand);
+if (fmt && typeof window.resolverModeloHfcPorMac === 'function' && window.resolverModeloHfcPorMac(fmt)) {
+hfcMatches.push(fmt);
+}
+}
+if (hfcMatches.length > 0) {
+hfcMatches.sort((a, b) => (BigInt('0x' + a.replace(/:/g, '')) < BigInt('0x' + b.replace(/:/g, '')) ? -1 : 1));
+return hfcMatches[0];
+}
+const sepMatch = nonAuxText.match(/\b([0-9A-FO]{2}[:-][0-9A-FO]{2}[:-][0-9A-FO]{2}[:-][0-9A-FO]{2}[:-][0-9A-FO]{2}[:-][0-9A-FO]{2})\b/);
+if (sepMatch) {
+const fmt = normalizeHexMac(sepMatch[1]);
+if (fmt) return fmt;
+}
+const ciscoMatch = nonAuxText.match(/\b([0-9A-FO]{4}\.[0-9A-FO]{4}\.[0-9A-FO]{4})\b/);
+if (ciscoMatch) {
+const fmt = normalizeHexMac(ciscoMatch[1]);
+if (fmt) return fmt;
+}
+const bareMatches = nonAuxText.match(/\b([0-9A-F]{12})\b/g) || [];
+for (const candidate of bareMatches) {
+if (/[A-F]/.test(candidate)) {
+const fmt = normalizeHexMac(candidate);
+if (fmt) return fmt;
+}
+}
+if (allowBareFallback) {
+const ocrOMatches = nonAuxText.match(/\b([0-9A-FO]{12})\b/g) || [];
+for (const candidate of ocrOMatches) {
+const fmt = normalizeHexMac(candidate);
+if (fmt) return fmt;
+}
+}
+return '';
+}
+const HFC_TEXT_MODEL_MATCHERS = [
+{ model: 'FAST3890V3 CM',   re: /(?:F[@A]ST|FAST)\s*3890(?:\s*V3)?\b/i },
+{ model: 'FAST3686V2.2 CM', re: /(?:F[@A]ST|FAST)\s*3686\s*V2[.\s]*2\b/i },
+{ model: 'F@ST3686 CM',     re: /(?:F[@A]ST|FAST)\s*3686\b/i },
+{ model: 'CGA4233CLP2 CM',  re: /\bCGA\s*4233(?:CLP2)?\b/i },
+{ model: 'CGA2121 CM',      re: /\bCGA\s*2121\b/i },
+{ model: 'TG3442A CM',      re: /\bTG\s*3442A?\b/i },
+{ model: 'TG2482AL CM',     re: /\bTG\s*2482(?:AL)?\b/i },
+{ model: 'Infinity601 CM',  re: /\bINFINITY\s*601\b/i },
+{ model: 'TG862A',          re: /\bTG\s*862A\b/i },
+{ model: 'TG862G',          re: /\bTG\s*862G?\b/i },
+{ model: 'DPC3928S',        re: /\bDPC\s*3928S?\b/i },
+{ model: 'DPQ3925',         re: /\bDPQ\s*3925\b/i },
+{ model: 'TC7300',          re: /\bTC\s*7300\b/i },
+{ model: 'DPC3940L',        re: /\bDPC\s*3940L?\b/i }
+];
+function extractEmtaSuite(rawText, allowBareFallback = false) {
+const out = { cmMac: '', mtaMac: '', wanMac: '', model: '' };
+if (!rawText) return out;
+const text = String(rawText).toUpperCase();
+out.cmMac = extractEmtaCmMac(rawText, allowBareFallback);
+if (!out.cmMac) return out;
+if (typeof window.resolverModeloHfcPorMac === 'function') {
+out.model = window.resolverModeloHfcPorMac(out.cmMac);
+}
+if (!out.model) {
+for (const item of HFC_TEXT_MODEL_MATCHERS) {
+if (item.re.test(text)) {
+out.model = item.model;
+break;
+}
+}
+}
+if (typeof window.calcularMacsAuxiliaresEmta === 'function') {
+const calc = window.calcularMacsAuxiliaresEmta(out.cmMac, out.model);
+out.cmMac = calc.cmMac || out.cmMac;
+out.mtaMac = calc.mtaMac || '';
+out.wanMac = calc.wanMac || '';
+if (!out.model && calc.model) out.model = calc.model;
+} else {
+const cleanHex = out.cmMac.replace(/[^0-9A-F]/gi, '').toUpperCase();
+if (cleanHex.length === 12) {
+const base = BigInt('0x' + cleanHex);
+const mask = 0xFFFFFFFFFFFFn;
+const fmt = (n) => ((base + BigInt(n)) & mask).toString(16).toUpperCase().padStart(12, '0').match(/.{1,2}/g).join(':');
+const mtaOffset = /SAGEMCOM|F[@A]ST\s*3686|F[@A]ST\s*3890/i.test(out.model || '') ? 3 : 1;
+const wanOffset = /INFINITY\s*601/i.test(out.model || '') ? 3 : 2;
+out.mtaMac = fmt(mtaOffset);
+out.wanMac = fmt(wanOffset);
+}
+}
+return out;
+}
+const ONT_MODEL_MATCHERS = [
+{ model: 'HG8145X6-10',   brand: 'huawei', re: /(?:[HE]G)?8145\s*X6\s*[-–]?\s*10\b|\bX6\s*[-–]?\s*10\b/i },
+{ model: 'HG8145X6-13',   brand: 'huawei', re: /(?:[HE]G)?8145\s*X6\s*[-–]?\s*13\b|\bX6\s*[-–]?\s*13\b/i },
+{ model: 'HG8245W5-6T',   brand: 'huawei', re: /(?:[HE]G)?8245\s*W5(?:\s*[-–]?\s*6T)?\b|\bW5\s*[-–]?\s*6T\b/i },
+{ model: 'HG8145V5',      brand: 'huawei', re: /(?:[HE]G)?8145\s*V5\b/i },
+{ model: 'F6600PV9.0.12', brand: 'zte',    re: /\bF6600\s*P?(?:V9[.\s]*0[.\s]*12)?\b|\b6600P\b/i },
+{ model: 'F680V6.0.08',   brand: 'zte',    re: /\bF680(?:V6[.\s]*0[.\s]*08)?\b/i },
+{ model: 'F@ST5670v2',    brand: null,     re: /(?:F[@A]ST|FAST)\s*5670(?:\s*V2)?\b|\b5670V2\b/i }
+];
+function extractOntData(rawText, allowBareFallback = false) {
+const out = { serial: '', model: '', brand: null };
+if (!rawText) return out;
+const text = String(rawText).toUpperCase();
+for (const item of ONT_MODEL_MATCHERS) {
+if (item.re.test(text)) {
+out.model = item.model;
+out.brand = item.brand;
+break;
+}
+}
+const hexGponMatch = text.match(/\b((?:48575443|5A544547)[0-9A-FO]{8})\b/);
+if (hexGponMatch) {
+out.serial = hexGponMatch[1].replace(/O/g, '0');
+} else {
+const vendorGponMatch = text.match(/\b((?:HWTC|ZTEG|FHTT|ALCL|MSTC|CMDC)[0-9A-Z]{6,14})\b/);
+if (vendorGponMatch) {
+out.serial = vendorGponMatch[1];
+} else {
+const labeledSnMatch = text.match(/(?:GPON[\s._-]*S\/?N|PON[\s._-]*S\/?N|ONT[\s._-]*S\/?N|S\/?N|SN|SERIAL)[:\s;#=-]*([0-9A-Z]{8,20})\b/);
+if (labeledSnMatch) {
+out.serial = labeledSnMatch[1].replace(/\s+/g, '');
+} else if (allowBareFallback) {
+const lines = text.split(/[\r\n]+/).map(l => l.replace(/\s+/g, '')).filter(l => /^[0-9A-Z]{8,20}$/.test(l));
+const firstCandidate = lines.find(l => l !== out.model.replace(/[^0-9A-Z]/g, ''));
+if (firstCandidate) out.serial = firstCandidate;
+}
+}
+}
+if (out.serial) {
+if (/^(?:48575443|HWTC)/.test(out.serial)) out.brand = 'huawei';
+else if (/^(?:5A544547|ZTEG)/.test(out.serial)) out.brand = 'zte';
+}
+return out;
+}
+function extractDecoData(rawText, selectedModel = '', isPlantillaEmta = false, allowBareFallback = false) {
+const out = { mode: '', serial: '', model: '', ua: '' };
+if (!rawText) return out;
+const text = String(rawText).toUpperCase();
+let textModel = '';
+if (/\bB866V2\s*[-_]?\s*H\b/.test(text)) textModel = 'B866V2-H';
+else if (/\bB866V2\b/.test(text)) textModel = 'B866V2';
+else if (/\bSEI\s*800(?:\s*AMX(?:PE)?)?\b/.test(text)) textModel = 'SEI800AMXPE';
+else if (/\bDCX\s*525\b/.test(text)) textModel = 'DCX525';
+else if (/\bDTA\s*101\b/.test(text)) textModel = 'DTA 101';
+else if (/\bDCX\s*700\b/.test(text)) textModel = 'DCX700';
+const effModel = selectedModel || textModel;
+const explicitIptvSelected = ['B866V2-H', 'B866V2', 'SEI800AMXPE'].includes(selectedModel);
+const isHfcDeco = ['DCX525', 'DTA 101', 'DCX700'].includes(effModel) || (isPlantillaEmta && !explicitIptvSelected);
+if (isHfcDeco) {
+out.mode = 'deco_emta';
+out.model = ['DCX525', 'DTA 101', 'DCX700'].includes(textModel) ? textModel : selectedModel;
+const uaMatch = rawText.match(/(?:^|\b)(?:U\.?[ \t]*\/?[ \t]*A\.?|UNIT[ \t]+ADD(?:RESS)?)[:;#=\-\s]*([0-9A-Za-z]{2,6}(?:[ \t-][0-9A-Za-z]{2,6}){1,5}|[0-9A-Za-z]{10,24})(?=$|[ \t,;\r\n])/im);
+if (uaMatch) {
+out.ua = uaMatch[1].trim().replace(/\s*-\s*/g, '-').replace(/\s+/g, '-').toUpperCase();
+}
+const hostMatch = text.match(/(?:H[O0]ST[\s._-]*(?:S\/?[NM]|5\/?N|SERIAL(?:\s*NO\.?)?)|H\/?S\/?N|HSN)[:\s;#=-]*([0-9A-Z][0-9A-Z\-]{5,22})/);
+if (hostMatch) {
+out.serial = hostMatch[1].replace(/[\s-]+/g, '');
+} else if (allowBareFallback) {
+const lines = text.split(/[\r\n]+/).map(l => l.replace(/\s+/g, '')).filter(l => /^[0-9A-Z]{7,20}$/.test(l));
+const cleanUa = out.ua.replace(/[^0-9A-Z]/g, '');
+const candidate = lines.find(l => l !== cleanUa && !/^U\/?A/.test(l));
+if (candidate) out.serial = candidate;
+}
+return out;
+}
+const isZteDeco = (effModel === 'B866V2-H') ||
+(effModel === 'B866V2' && /\bZTE[0-9A-Z]{6,22}\b/.test(text)) ||
+(!effModel && /\bZTE[0-9A-Z]{6,22}\b/.test(text));
+if (isZteDeco) {
+out.mode = 'deco_zte';
+out.model = selectedModel || (textModel === 'B866V2-H' || textModel === 'B866V2' ? textModel : 'B866V2-H');
+const zteMatch = text.match(/\b(ZTE[0-9A-Z]{6,22})\b/);
+if (zteMatch) {
+out.serial = zteMatch[1];
+} else {
+const misreadZte = text.match(/\b2TE([0-9A-Z]{6,22})\b/);
+if (misreadZte) {
+out.serial = 'ZTE' + misreadZte[1];
+} else if (allowBareFallback) {
+const lines = text.split(/[\r\n]+/).map(l => l.replace(/\s+/g, '')).filter(l => /^Z?TE[0-9A-Z]{6,20}$/.test(l));
+if (lines[0]) out.serial = lines[0].startsWith('ZTE') ? lines[0] : 'Z' + lines[0];
+}
+}
+return out;
+}
+out.mode = 'deco_gz';
+out.model = selectedModel || (textModel || 'SEI800AMXPE');
+const stbGzMatch = text.match(/(?:STB[\s._-]*(?:S\/?N|SN|5N|SERIAL)|S\/?N|SN)[:\s;#=-]*(GZ[0-9A-Z]{6,22})\b/);
+if (stbGzMatch) {
+out.serial = stbGzMatch[1];
+} else {
+const gzMatch = text.match(/\b(GZ[0-9A-Z]{6,22})\b/);
+if (gzMatch) {
+out.serial = gzMatch[1];
+} else {
+const stbSnMatch = text.match(/STB[\s._-]*(?:S\/?N|SN|5N|SERIAL)[:\s;#=-]*([0-9A-Z]{8,22})\b/);
+if (stbSnMatch) {
+out.serial = stbSnMatch[1];
+} else if (allowBareFallback) {
+const lines = text.split(/[\r\n]+/).map(l => l.replace(/\s+/g, '')).filter(l => /^[0-9A-Z]{8,22}$/.test(l));
+if (lines[0]) out.serial = lines[0];
+}
+}
+}
+return out;
+}
+function extractRepeaterData(rawText, selectedModel = '', allowBareFallback = false) {
+const out = { brand: null, serial: '', model: '' };
+if (!rawText) return out;
+const text = String(rawText).toUpperCase();
+const selUpper = (selectedModel || '').toUpperCase();
+let brand = null;
+if (selUpper.includes('ZTE')) brand = 'zte';
+else if (selUpper.includes('HUAWEI')) brand = 'huawei';
+else if (/\bD[\s._\/-]*(?:S\/?N|SN|5N)\b|\bZXHN\b|\bH3601P\b|\bZTE[0-9A-Z]{6,}/i.test(text)) brand = 'zte';
+else if (/\b(?:HUAWEI|K562E|48575443|HWTC)\b/i.test(text)) brand = 'huawei';
+if (brand === 'zte') {
+out.brand = 'zte';
+out.model = 'REPETIDOR ZXHN H3601P 180000528400 ZTE';
+const dsnMatch = text.match(/\bD[\s._\/-]*(?:S\/?N|SN|5N)\b[:\s;#=-]*([0-9A-Z]{8,24})\b/);
+if (dsnMatch) {
+out.serial = dsnMatch[1];
+} else {
+const zteMatch = text.match(/\b(ZTE[0-9A-Z]{6,22})\b/);
+if (zteMatch) {
+out.serial = zteMatch[1];
+} else if (allowBareFallback) {
+const lines = text.split(/[\r\n]+/).map(l => l.replace(/\s+/g, '')).filter(l => /^[0-9A-Z]{8,24}$/.test(l));
+if (lines[0]) out.serial = lines[0];
+}
+}
+return out;
+}
+if (brand === 'huawei' || allowBareFallback) {
+out.brand = brand || 'huawei';
+out.model = 'ROUTER K562E-10 50087708 HUAWEI';
+const hwHexMatch = text.match(/\b((?:48575443|HWTC)[0-9A-Z]{8,14})\b/);
+if (hwHexMatch) {
+out.serial = hwHexMatch[1].replace(/O/g, '0');
+} else {
+const snMatch = text.match(/(?:^|[\s\n])(?!D[\s._\/-]*SN)(?:S\/?N|SN)[:\s;#=-]*([0-9A-Z]{8,22})\b/);
+if (snMatch) {
+out.serial = snMatch[1];
+} else if (allowBareFallback) {
+const lines = text.split(/[\r\n]+/).map(l => l.replace(/\s+/g, '')).filter(l => /^[0-9A-Z]{8,22}$/.test(l));
+if (lines[0]) out.serial = lines[0];
+}
+}
+}
+return out;
 }
 
-// ---- Reglas de LUCARIO ----
-const one=set=>set.size===1?[...set][0]:'';
-const HEX_CONFUSION={O:'0',Q:'0',D:'0',I:'1',L:'1',S:'5',Z:'2',G:'6',B:'8'};
-function normalizeSerial(token){
- let t=/^ZTEO(?=[A-Z0-9]{8,})/.test(token)?'ZTE0'+token.slice(4):token;
- // Series hexadecimales de 16 caracteres: se corrige un carácter no hexadecimal solo si el resultado es único.
- const m=/^(48575443|5A544547)([A-Z0-9]{8})$/.exec(t);
- if(m&&!/^[0-9A-F]{8}$/.test(m[2])){
-  const fixed=[...m[2]].map(c=>/[0-9A-F]/.test(c)?c:HEX_CONFUSION[c]||c).join('');
-  if(/^[0-9A-F]{8}$/.test(fixed))t=m[1]+fixed;
- }
- return t;
+function resolveTargetedExtraction(target, rawText, allowBareFallback = false) {
+const kind = target.kind || 'main';
+const selVal = target.modelSelectEl ? target.modelSelectEl.value : '';
+const isPlantillaEmta = (typeof window.getCurrentTech === 'function' && window.getCurrentTech() === 'hfc');
+if (kind === 'ticket') {
+const ticketNum = extractTicketNumber(rawText, allowBareFallback);
+return { kind: 'ticket', serial: ticketNum, ticket: ticketNum };
 }
-function knownSerialIn(text){
- const found=new Set();
- for(const line of String(text||'').normalize('NFKC').toUpperCase().split(/\r?\n/)){
-  for(const variant of new Set([line,line.replace(/\s+/g,'')]))
-   for(const token of variant.match(/[A-Z0-9]{12,24}/g)||[]){const s=normalizeSerial(token);if(knownSerial(s))found.add(s);}
- }
- return one(found);
+if (kind === 'emta_mta') {
+const suite = extractEmtaSuite(rawText, allowBareFallback);
+const val = suite.mtaMac || suite.cmMac || extractEmtaCmMac(rawText, true);
+return { kind: 'emta_mta', serial: val, mtaMac: val, tech: 'hfc' };
 }
-function detectDeviceModel(text){
- const hfc=HFC_TEXT_MODEL_MATCHERS.find(([,re])=>re.test(String(text||'')));
- if(hfc)return {model:hfc[0],equipmentType:'EMTA'};
- const match=DEVICE_TEXT_MODEL_MATCHERS.find(([, ,re])=>re.test(String(text||'')));
- return match?{model:match[0],equipmentType:match[1]}:{};
+if (kind === 'emta_wan') {
+const suite = extractEmtaSuite(rawText, allowBareFallback);
+const val = suite.wanMac || suite.cmMac || extractEmtaCmMac(rawText, true);
+return { kind: 'emta_wan', serial: val, wanMac: val, tech: 'hfc' };
 }
-// Convierte el texto leído en el resultado que espera la interfaz. El tipo elegido decide las cadenas ambiguas
-// (solo números/hex): sin ese contexto no se clasifican como serie ni como C MAC.
-function interpret(text,kind,type,ouiHfc){
- const t=String(type||'').toUpperCase(),emta=t==='EMTA';
- if(kind==='UA')return null;
- const wantMac=kind==='MAC'||emta;
- if(wantMac||kind==='equipo'){
-  const mac=extractEmtaCmMac(text,wantMac&&(emta||kind==='MAC'),ouiHfc);
-  const labeled=hasCmLabel(text,mac);
-  if(mac&&(wantMac||ouiHfc[mac.slice(0,6)])){
-   const model=ouiHfc[mac.slice(0,6)];
-   return {ok:true,kind:'MAC',value:mac,...(model?{model,equipmentType:'EMTA'}:detectDeviceModel(text)),...(labeled&&model?{confirmed:true}:{})};
-  }
-  if(wantMac)return null;
- }
- // Una serie de formato conocido completo se acepta tal cual; si no, criterios de plantillas-extension: el extractor del tipo elegido decide (con lectura de respaldo si hay tipo);
- // sin tipo se prueban ONT, deco y repetidor. No se añaden filtros de aceptación propios.
- let serial=knownSerialIn(text),ua='';
- const bare=Boolean(t);
- if(serial);
- else if(t==='REPETIDOR')serial=extractRepeaterData(text).serial;
- else if(t.startsWith('DECO')){const d=extractDecoData(text,t==='DECO HFC',bare);serial=d.serial;ua=d.ua;}
- else if(t==='ONT')serial=extractOntData(text,bare).serial;
- else serial=extractOntData(text,false).serial||extractDecoData(text,false,false).serial||extractRepeaterData(text).serial;
- if(!serial)return null;
- const device=detectDeviceModel(text);
- return {ok:true,kind:'Serie',value:serial,...(/^\d{7,18}$/.test(ua.replace(/-/g,''))?{ua:ua.replace(/-/g,'')}:{}),...(device.model?device:{})};
+if (kind === 'deco') {
+return { kind: 'deco', ...extractDecoData(rawText, selVal, isPlantillaEmta, allowBareFallback) };
+}
+if (kind === 'repetidor') {
+return { kind: 'repetidor', ...extractRepeaterData(rawText, selVal, allowBareFallback) };
+}
+if (kind === 'ont') {
+return { kind: 'ont', ...extractOntData(rawText, allowBareFallback) };
+}
+let resolvedSubkind = '';
+if (kind === 'main' && typeof window.getCurrentTech === 'function') {
+const currentTech = window.getCurrentTech();
+if (currentTech === 'hfc') resolvedSubkind = 'emta';
+else if (currentTech === 'ftth') resolvedSubkind = 'ont';
+}
+if (!resolvedSubkind) {
+const upper = String(rawText || '').toUpperCase();
+const suiteProbe = extractEmtaSuite(rawText, false);
+const hasKnownHfcOui = !!(suiteProbe.cmMac && typeof window.resolverModeloHfcPorMac === 'function' && window.resolverModeloHfcPorMac(suiteProbe.cmMac));
+const looksEmta = hasKnownHfcOui || /(?:CM[\s._-]*MAC|CMAC|E?MTA[\s._-]*MAC|HFC[\s._-]*MAC|CABLE\s*MODEM|DOCSIS|CGA2121|CGA4233|F@ST3|FAST3|TG2482|TG3442|TG862|TG1662|TG1672|DPC39|DPQ39|TC7300|INFINITY601)/i.test(upper);
+const looksOnt = /(?:GPON|PON\s*SN|48575443|5A544547|HWTC|ZTEG|HG8145|HG8245|F6600|F680|FAST5670|F@ST5670)/i.test(upper);
+const looksDeco = /\b(?:B866V2(?:-H)?|SEI800[A-Z0-9]*|ZTEATV[0-9A-Z]+|GZ2[0-9A-Z]{6,}|DCX\d+|DCT\d+|HOST\s*S\/?N)\b/i.test(upper);
+const looksRepeater = /\b(?:D[\s._\/-]*SN|H3601P|ZXHN\s*H3601P|K562E(?:-10)?|50087708|180000528400)\b/i.test(upper);
+if (kind === 'auto' && looksDeco && !looksOnt && !looksEmta) {
+return { kind: 'deco', ...extractDecoData(rawText, selVal, isPlantillaEmta, allowBareFallback) };
+}
+if (kind === 'auto' && looksRepeater && !looksEmta) {
+return { kind: 'repetidor', ...extractRepeaterData(rawText, selVal, allowBareFallback) };
+}
+if (looksEmta && !looksOnt) resolvedSubkind = 'emta';
+else if (looksOnt && !looksEmta) resolvedSubkind = 'ont';
+else if (kind === 'auto') {
+if (suiteProbe.cmMac) resolvedSubkind = 'emta';
+else resolvedSubkind = 'ont';
+}
+}
+if (resolvedSubkind === 'emta') {
+const suite = extractEmtaSuite(rawText, allowBareFallback);
+return {
+kind: 'emta',
+serial: suite.cmMac,
+cmMac: suite.cmMac,
+mtaMac: suite.mtaMac,
+wanMac: suite.wanMac,
+model: suite.model,
+tech: 'hfc'
+};
+}
+if (resolvedSubkind === 'ont') {
+const ont = extractOntData(rawText, allowBareFallback);
+return { kind: 'ont', serial: ont.serial, model: ont.model, brand: ont.brand, tech: 'ftth' };
+}
+const ontTry = extractOntData(rawText, false);
+if (ontTry.serial) return { kind: 'ont', ...ontTry, tech: 'ftth' };
+const suiteTry = extractEmtaSuite(rawText, allowBareFallback);
+if (suiteTry.cmMac) {
+return {
+kind: 'emta',
+serial: suiteTry.cmMac,
+cmMac: suiteTry.cmMac,
+mtaMac: suiteTry.mtaMac,
+wanMac: suiteTry.wanMac,
+model: suiteTry.model,
+tech: 'hfc'
+};
+}
+return { kind: 'unknown', serial: '', model: '' };
 }
 
-// ---- Flujo: una pasada en la orientación original y, solo si no hay valor válido, giros e inclinaciones. ----
-// Flujo rápido: una pasada de Tesseract sobre la imagen elegida (worker reutilizado entre escaneos) y, solo si no hay
-// un valor válido, un único reintento con las franjas de barras borradas. Sin giros ni cadenas de pasadas.
-// Los tiempos (ocrMs = solo reconocimiento, totalMs = desde que llega la imagen) se devuelven para poder medirlos.
+// ---- Adaptación a Lucario ----
+// Tipo elegido en la interfaz → "target" de Plantillas. Tecnología: EMTA y deco HFC = hfc; ONT = ftth.
+function targetFor(kind,type){
+ const t=String(type||'').toUpperCase();
+ if(t==='REPETIDOR')return {kind:'repetidor'};
+ if(t.startsWith('DECO'))return {kind:'deco'};
+ if(t==='ONT')return {kind:'ont'};
+ if(t==='EMTA')return {kind:'main'};
+ return {kind:'auto'};
+}
+function toLucario(x,rawText){
+ if(!x||!x.serial)return null;
+ const base={ok:true,rawText,tech:x.tech||''};
+ if(x.kind==='emta')return {...base,kind:'MAC',value:String(x.cmMac).replace(/:/g,''),equipmentType:'EMTA',...(x.model?{model:x.model}:{})};
+ if(x.kind==='ont')return {...base,kind:'Serie',value:x.serial,equipmentType:'ONT',...(x.model?{model:x.model}:{})};
+ if(x.kind==='repetidor')return {...base,kind:'Serie',value:x.serial,equipmentType:'REPETIDOR',...(x.model?{model:x.model}:{})};
+ if(x.kind==='deco'){
+  const hfc=x.mode==='deco_emta';
+  return {...base,kind:'Serie',value:x.serial,equipmentType:hfc?'DECO HFC':'DECO IPTV',tech:hfc?'hfc':'ftth',
+   ...(x.model?{model:x.model}:{}),...(/^\d{7,18}$/.test(String(x.ua||'').replace(/-/g,''))?{ua:String(x.ua).replace(/-/g,'')}:{})};
+ }
+ return null;
+}
 async function scanMessage({kind,mime,base64,equipmentType=''}){
  if(busy)return {ok:false};
  busy=true;let bitmap=null;const t0=performance.now();let ocrMs=0;
- const done=result=>({...result,ocrMs:Math.round(ocrMs),totalMs:Math.round(performance.now()-t0)});
+ const done=r=>({...r,ocrMs:Math.round(ocrMs),totalMs:Math.round(performance.now()-t0)});
  try{
-  if(!['Serie','MAC','UA','equipo'].includes(kind))return {ok:false};
+  if(!['Serie','MAC','UA','equipo'].includes(kind)||kind==='UA')return {ok:false};
   const bytes=Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
   bitmap=await createImageBitmap(new Blob([bytes],{type:mime}));
-  const [ouiHfc]=await Promise.all([loadHfcOui(),getWorker()]);
-  for(const prep of ['zip','nobars']){
-   const canvas=prep==='nobars'?eraseBarRows(preprocessCanvas(bitmap)):preprocessCanvas(bitmap);
-   const t1=performance.now();
-   const text=await recognize(canvas,canvas.width/canvas.height>=5?7:6);
-   ocrMs+=performance.now()-t1;
-   const result=interpret(text,kind,equipmentType,ouiHfc);
-   if(result){delete result.confirmed;return done(result);}
-  }
-  return done({ok:false});
+  const [,worker]=await Promise.all([loadHfcOui(),getWorker()]);
+  const source=document.createElement('canvas');source.width=bitmap.width;source.height=bitmap.height;
+  source.getContext('2d').drawImage(bitmap,0,0);
+  const t1=performance.now();
+  const res=await worker.recognize(preprocessCanvasForOCR(source));
+  ocrMs=performance.now()-t1;
+  const rawText=((res&&res.data&&res.data.text)||'').trim();
+  const t=String(equipmentType||'').toUpperCase();
+  CURRENT_TECH=t==='EMTA'||t==='DECO HFC'?'hfc':t==='ONT'?'ftth':'';
+  const target=targetFor(kind,t);
+  // kind MAC sin tipo: se trata como EMTA (la C MAC solo existe en EMTA).
+  if(kind==='MAC'&&target.kind==='auto'){target.kind='main';CURRENT_TECH='hfc';}
+  const result=toLucario(resolveTargetedExtraction(target,rawText,false),rawText);
+  return done(result||{ok:false,rawText});
  }catch{return {ok:false};}
  finally{bitmap?.close?.();busy=false;}
 }
