@@ -1,4 +1,6 @@
-LUCARIO-EXP 2.6.16 · Pruebas para Edge
+LUCARIO-EXP · Guía de pruebas para Edge
+
+(Texto conservado de LEEME-PRUEBAS.txt, escrito para la versión 2.6.16. La versión actual está en manifest.json. Solo se actualizó la ruta del simulador y se añadió la nota sobre el respaldo en nube.)
 
 1. Extrae el ZIP. Conserva la versión anterior, pero desactívala para que solo una extensión gestione el ticket.
 2. En edge://extensions, activa Modo de desarrollador si tu organización lo permite, selecciona Cargar descomprimida y abre la carpeta LUCARIO-EXP, que contiene manifest.json.
@@ -8,8 +10,8 @@ Para probar en un ticket ficticio:
 - Autocompletado → Aplicar campos a la plantilla: coloca la línea del equipo inmediatamente bajo su encabezado, sin líneas vacías. No envía por sí solo.
 - Solo plantilla mantiene los espacios originales para editar a mano.
 - Escanear equipo → clic en una foto del chat. Lee el SN o C MAC localmente y llena el campo sin abrir un visor ni pedir confirmación. Si el dato es ambiguo, el campo no cambia. Esc cancela la selección.
-- Para el simulador con OCR, inicia desde esta carpeta: py -m http.server 8765 --bind 127.0.0.1
-  Luego abre http://127.0.0.1:8765/simulador.html. Usa datos ficticios.
+- Para el simulador con OCR, inicia desde la carpeta raíz del repositorio (la que contiene manifest.json): py -m http.server 8765 --bind 127.0.0.1
+  Luego abre http://127.0.0.1:8765/simulador/simulador.html. Usa datos ficticios.
 - No hagas pruebas de envío ni de cierre en un ticket real.
 
 FOTOS DE EQUIPO EN EL SIMULADOR
@@ -25,5 +27,6 @@ HISTORIAL SAC
 
 OCR DE EQUIPOS
 - Pulsa Escanear equipo y elige una foto del chat. Lee la etiqueta y los códigos de barras localmente, sin recortador ni visor. Si el identificador no es seguro, el campo no cambia.
+- Respaldo en nube: si el OCR local no obtiene un identificador claro, la extensión envía la foto reducida a api.ocr.space (ocr/scan.js). El simulador carga el mismo ocr/scan.js, así que también puede usar ese respaldo (se comprobó al probar la foto ont-huawei-hg8145x6-13). Usa solo las fotos de muestra y evita fotos con datos de clientes.
 - Repetidores: ZTEY se completa como ZXHN H3601P; una serie que empieza por 4 se completa como K562E-10 solo si elegiste Repetidor.
 - Deco IPTV: el autocompletado incluye solo la serie y el modelo. Deco HFC conserva la serie, la UA y el modelo.
