@@ -26,7 +26,7 @@ HISTORIAL SAC
 - El simulador utiliza exclusivamente casos ficticios: prueba con ZTEG12345678.
 
 OCR DE EQUIPOS
-- Pulsa 🎯 y haz clic en la foto del chat. El motor prueba giros de 90°, 180° y 270° e inclinaciones si el texto no se lee derecho. Una cadena solo numérica se toma como C MAC únicamente si el tipo elegido es EMTA. No lee códigos de barras. Si no hay un valor fiable, el campo no cambia.
+- Pulsa 🎯 y haz clic en la foto del chat. El motor hace una pasada rápida y, si falla, un único reintento sin franjas de barras; no corrige giros ni inclinaciones. Una cadena solo numérica se toma como C MAC únicamente si el tipo elegido es EMTA. No lee códigos de barras. Si no hay un valor fiable, el campo no cambia.
 - Todo el OCR es local (ocr/engine.js, adaptado de plantillas-extension); no hay respaldo en nube.
 - Repetidores: ZTEY y ZTE0 se completan como ZXHN H3601P; una serie que empieza por 4 se completa como K562E-10 solo si elegiste Repetidor.
 - Deco IPTV: el autocompletado incluye solo la serie y el modelo. Deco HFC conserva la serie, la UA y el modelo.

@@ -1,8 +1,7 @@
 'use strict';
-// Motor OCR de LUCARIO. La lectura (recorte → preprocesado → Tesseract spa+eng → extractores por tipo de equipo)
-// está adaptada de plantillas-extension (MIT, ver THIRD_PARTY_NOTICES.md). A eso se añade la corrección de giro:
-// si el texto en posición normal no da una serie o C MAC válida, se prueban giros de 90°, 180° y 270° y pequeñas
-// inclinaciones. Solo se lee texto impreso: no se decodifican códigos de barras y no hay servicios externos.
+// Motor OCR de LUCARIO. La lectura (preprocesado → Tesseract spa+eng → extractores por tipo de equipo) está
+// adaptada de plantillas-extension (MIT, ver THIRD_PARTY_NOTICES.md). Una pasada rápida y, si falla, un único
+// reintento sin franjas de barras. Solo se lee texto impreso: no hay códigos de barras ni servicios externos.
 const SERIAL_FORMATS=[
  /^(?:48575443|5A544547)[0-9A-F]{8}$/,
  /^414C434C[0-9A-F]{7,9}$/,
@@ -47,7 +46,7 @@ const DEVICE_TEXT_MODEL_MATCHERS=[
 
 const runtime=globalThis.chrome?.runtime;
 const here=file=>new URL(file,location.href).href;
-const MAX_SIDE=2000,TIME_BUDGET_MS=6000;
+const MAX_SIDE=1100;
 let workerPromise=null,hfcOuiPromise=null,busy=false,workerParams='';
 
 async function loadHfcOui(){
@@ -116,38 +115,6 @@ function eraseBarRows(canvas){
  if(erased)ctx.putImageData(img,0,0);
  return canvas;
 }
-// Variante para fotos con poco contraste o muy pequeñas: amplía por interpolación y estira el histograma
-// entre los percentiles 2 y 98 (en vez de fijar el punto medio en 128).
-function stretchCanvas(source){
- const scale=Math.max(1,Math.min(3,1600/Math.max(source.width,source.height)));
- const canvas=document.createElement('canvas');
- canvas.width=Math.max(1,Math.round(source.width*scale));canvas.height=Math.max(1,Math.round(source.height*scale));
- const ctx=canvas.getContext('2d',{willReadFrequently:true});
- ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
- ctx.drawImage(source,0,0,canvas.width,canvas.height);
- const img=ctx.getImageData(0,0,canvas.width,canvas.height),d=img.data,hist=new Uint32Array(256);
- for(let i=0;i<d.length;i+=4){const g=Math.round(.299*d[i]+.587*d[i+1]+.114*d[i+2]);d[i]=g;hist[g]++;}
- const total=canvas.width*canvas.height;let acc=0,lo=0,hi=255;
- for(let v=0;v<256;v++){acc+=hist[v];if(acc>=total*.02){lo=v;break;}}
- acc=0;for(let v=255;v>=0;v--){acc+=hist[v];if(acc>=total*.02){hi=v;break;}}
- const range=Math.max(40,hi-lo);
- for(let i=0;i<d.length;i+=4){const v=Math.max(0,Math.min(255,(d[i]-lo)*255/range));d[i]=d[i+1]=d[i+2]=v;}
- ctx.putImageData(img,0,0);
- return canvas;
-}
-// Gira cualquier ángulo (grados, horario) sobre un lienzo que contiene todo el rectángulo girado: el texto no se recorta.
-function rotated(image,angle){
- const rad=angle*Math.PI/180,cos=Math.abs(Math.cos(rad)),sin=Math.abs(Math.sin(rad));
- const canvas=document.createElement('canvas');
- canvas.width=Math.max(1,Math.round(image.width*cos+image.height*sin));
- canvas.height=Math.max(1,Math.round(image.width*sin+image.height*cos));
- const ctx=canvas.getContext('2d');
- ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
- ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(rad);
- ctx.drawImage(image,-image.width/2,-image.height/2);
- return canvas;
-}
-
 // ---- Extractores (plantillas-extension) ----
 function normalizeHexMac(raw,loose){
  // Con la etiqueta CM MAC delante se corrigen confusiones típicas de OCR (S→5, I/L→1, G→6, O/Q→0).
@@ -307,66 +274,27 @@ function interpret(text,kind,type,ouiHfc){
 }
 
 // ---- Flujo: una pasada en la orientación original y, solo si no hay valor válido, giros e inclinaciones. ----
+// Flujo rápido: una pasada de Tesseract sobre la imagen elegida (worker reutilizado entre escaneos) y, solo si no hay
+// un valor válido, un único reintento con las franjas de barras borradas. Sin giros ni cadenas de pasadas.
+// Los tiempos (ocrMs = solo reconocimiento, totalMs = desde que llega la imagen) se devuelven para poder medirlos.
 async function scanMessage({kind,mime,base64,equipmentType=''}){
  if(busy)return {ok:false};
- busy=true;let bitmap=null;
+ busy=true;let bitmap=null;const t0=performance.now();let ocrMs=0;
+ const done=result=>({...result,ocrMs:Math.round(ocrMs),totalMs:Math.round(performance.now()-t0)});
  try{
   if(!['Serie','MAC','UA','equipo'].includes(kind))return {ok:false};
   const bytes=Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
   bitmap=await createImageBitmap(new Blob([bytes],{type:mime}));
   const [ouiHfc]=await Promise.all([loadHfcOui(),getWorker()]);
-  const tall=bitmap.height>bitmap.width*1.4;
-  // Giros de 90° primero en recortes altos; después inclinaciones suaves y una pasada de texto disperso.
-  // [ángulo, modo]: 'auto' = bloque o línea según la forma; 'sparse' = texto disperso (encuentra la línea entre barras).
-  // [ángulo, modo, preprocesado]. 'auto' = bloque o línea según la forma; 'sparse' = texto disperso (encuentra la
-  // línea entre franjas de barras); 'zip' = preprocesado de plantillas-extension; 'stretch' = ampliación y contraste.
-  const stages=(tall?[[90,'auto','zip'],[270,'auto','zip'],[0,'auto','zip'],[0,'auto','nobars'],[0,'auto','nobars-stretch'],[0,'sparse','zip'],[90,'auto','stretch'],[270,'auto','stretch'],[180,'auto','zip'],[90,'sparse','zip'],[270,'sparse','zip']]
-   :[[0,'auto','zip'],[0,'auto','nobars'],[0,'auto','nobars-stretch'],[0,'sparse','zip'],[0,'auto','stretch'],[90,'auto','zip'],[270,'auto','zip'],[180,'auto','zip'],[0,'sparse','stretch'],[90,'sparse','zip'],[270,'sparse','zip']])
-   .concat([[-12,'sparse','zip'],[12,'sparse','zip'],[-12,'auto','stretch'],[12,'auto','stretch'],[-25,'sparse','zip'],[25,'sparse','zip']]);
-  const big=Math.max(bitmap.width,bitmap.height)>=900&&Math.min(bitmap.width,bitmap.height)>=500;
-  if(big)stages.splice(1,0,[0,'tiles','zip'],[90,'tiles','zip'],[270,'tiles','zip']);
-  const started=performance.now(),votes=new Map();let first=null;
-  for(let i=0;i<stages.length;i++){
-   if(i>0&&performance.now()-started>TIME_BUDGET_MS)break;
-   const [angle,mode,prep]=stages[i];
-   const base=angle?rotated(bitmap,angle):bitmap;
-   let text;
-   const psm=mode==='sparse'?11:6;
-   if(mode==='tiles'){
-    // Fotos completas: se lee por franjas a resolución original (la etiqueta ocupa una parte pequeña).
-    const n=Math.max(2,Math.min(5,Math.round(base.height/350))),h=Math.ceil(base.height/n*1.3),parts=[];
-    for(let t=0;t<n;t++){
-     if(t>0&&performance.now()-started>TIME_BUDGET_MS)break;
-     const y=Math.min(base.height-h,Math.round(t*(base.height-h)/Math.max(1,n-1)));
-     const band=document.createElement('canvas');band.width=base.width;band.height=Math.min(h,base.height);
-     band.getContext('2d').drawImage(base,0,Math.max(0,y),base.width,band.height,0,0,band.width,band.height);
-     parts.push(await recognize(preprocessCanvas(band),6));
-    }
-    text=parts.join('\n');
-   }else{
-    const canvas=prep==='stretch'?stretchCanvas(base):prep==='nobars'?eraseBarRows(preprocessCanvas(base)):prep==='nobars-stretch'?eraseBarRows(stretchCanvas(base)):preprocessCanvas(base);
-    text=await recognize(canvas,canvas.width/canvas.height>=5&&mode!=='sparse'?7:psm);
-   }
+  for(const prep of ['zip','nobars']){
+   const canvas=prep==='nobars'?eraseBarRows(preprocessCanvas(bitmap)):preprocessCanvas(bitmap);
+   const t1=performance.now();
+   const text=await recognize(canvas,canvas.width/canvas.height>=5?7:6);
+   ocrMs+=performance.now()-t1;
    const result=interpret(text,kind,equipmentType,ouiHfc);
-   if(!result)continue;
-   // Una C MAC con etiqueta y OUI conocido se acepta de inmediato. Cualquier otra lectura se confirma con una
-   // segunda pasada de preprocesado distinto (evita confundir C/0, B/8…); si no coincide, se sigue probando.
-   if(result.confirmed){delete result.confirmed;return result;}
-   const key=result.kind+result.value;
-   votes.set(key,(votes.get(key)||0)+1);first=first||result;
-   if(votes.get(key)>=2)return result;
-   const alt=prep==='stretch'?'zip':prep==='zip'?'stretch':prep==='nobars'?'nobars-stretch':'nobars';
-   if(mode==='tiles')return result;
-   const base2=base,canvas2=alt==='stretch'?stretchCanvas(base2):alt==='nobars'?eraseBarRows(preprocessCanvas(base2)):alt==='nobars-stretch'?eraseBarRows(stretchCanvas(base2)):preprocessCanvas(base2);
-   const again=interpret(await recognize(canvas2,canvas2.width/canvas2.height>=5&&mode!=='sparse'?7:psm),kind,equipmentType,ouiHfc);
-   if(again){
-    const key2=again.kind+again.value;votes.set(key2,(votes.get(key2)||0)+1);
-    if(votes.get(key2)>=2){delete again.confirmed;return again;}
-   }
+   if(result){delete result.confirmed;return done(result);}
   }
- // Sin coincidencia entre pasadas se devuelve la primera lectura válida; la interfaz pide revisarla.
-  if(first){delete first.confirmed;return first;}
-  return {ok:false};
+  return done({ok:false});
  }catch{return {ok:false};}
  finally{bitmap?.close?.();busy=false;}
 }
