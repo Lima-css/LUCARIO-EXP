@@ -2,7 +2,8 @@
 // Lee solo identificadores del equipo a partir del texto visible (serie y C MAC). No decodifica códigos de barras.
 // OCR.Space se usa como respaldo cuando el OCR local no logra un valor confirmado.
 const SERIAL_FORMATS=[
- /^(?:48575443|5A544547|414C434C)[0-9A-F]{7,9}$/,
+ /^(?:48575443|5A544547)[0-9A-F]{8}$/,
+ /^414C434C[0-9A-F]{7,9}$/,
  /^53[0-9A-F]{13,14}$/,
  /^(?:HWTC|ZTEG|ALCL)[0-9A-F]{8}$/,
  /^(?:FHTT|MSTC|CMDC)[0-9A-Z]{6,14}$/,
@@ -260,7 +261,7 @@ function visibleValue(raw,kind,ouiHfc={}){
  const known=one(new Set([...tokens].filter(knownSerial)));
  // Con un tipo de equipo elegido se acepta una única cadena alfanumérica sin prefijo conocido incompleto;
  // una cadena solo numérica o un MAC nunca se toman como serie.
- const generic=kind==='Serie'?one(new Set([...tokens].filter(t=>t.length>=12&&(t.match(/\d/g)||[]).length>=7&&/[A-Z]/.test(t)&&!/^[A-F0-9]{12}$/.test(t)&&!KNOWN_PREFIX.test(t)))):'';
+ const generic=kind==='Serie'?one(new Set([...tokens].filter(t=>t.length>=12&&(t.match(/\d/g)||[]).length>=7&&/[G-Z]/.test(t)&&!/^[A-F0-9]{12}$/.test(t)&&!KNOWN_PREFIX.test(t)))):'';
  const value=known||generic;
  return value?{ok:true,kind:'Serie',value,...(device.model?device:{})}:null;
 }
@@ -298,16 +299,26 @@ const KNOWN_PREFIX=/^(?:HWTC|ZTE|ALCL|GZ|48575443|5A544547|FHTT|MSTC|CMDC)/;
 // ---- OCR de texto visible ----
 // Las franjas de barras se borran como imagen antes del OCR porque confunden la segmentación por líneas.
 // Nunca se decodifican: el valor sale siempre de los caracteres impresos.
-function renderRotated(image,angle,scale,region,filter='',tilt=0){
- const sw=image.width*scale,sh=image.height*scale,turned=Math.abs(angle)===90;
- const W=turned?sh:sw,H=turned?sw:sh,r=region||{x:0,y:0,w:W,h:H};
+// Gira la imagen un ángulo cualquiera (grados, horario) sobre un lienzo que contiene todo el rectángulo girado,
+// de modo que el texto no se recorta en las esquinas.
+function meanColor(image){
+ const c=document.createElement('canvas');c.width=c.height=8;
+ const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0,8,8);
+ const d=ctx.getImageData(0,0,8,8).data;let r=0,g=0,b=0;
+ for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2];}
+ const n=d.length/4;return `rgb(${Math.round(r/n)},${Math.round(g/n)},${Math.round(b/n)})`;
+}
+function renderRotated(image,angle,scale){
+ const sw=image.width*scale,sh=image.height*scale,rad=angle*Math.PI/180;
+ const cos=Math.abs(Math.cos(rad)),sin=Math.abs(Math.sin(rad));
+ const W=sw*cos+sh*sin,H=sw*sin+sh*cos;
  const canvas=document.createElement('canvas');
- canvas.width=Math.max(1,Math.round(r.w));canvas.height=Math.max(1,Math.round(r.h));
+ canvas.width=Math.max(1,Math.round(W));canvas.height=Math.max(1,Math.round(H));
  const ctx=canvas.getContext('2d',{willReadFrequently:true});
- ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+ // El relleno de las esquinas usa el brillo medio de la foto (no blanco) para no falsear los umbrales.
+ ctx.fillStyle=meanColor(image);ctx.fillRect(0,0,canvas.width,canvas.height);
  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
- if(filter)ctx.filter=filter;
- ctx.translate(-r.x,-r.y);ctx.translate(W/2,H/2);ctx.rotate((angle+tilt)*Math.PI/180);
+ ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(rad);
  ctx.drawImage(image,-sw/2,-sh/2,sw,sh);
  return canvas;
 }
@@ -362,24 +373,76 @@ function localThreshold(gray,W,H){
  }
  return out;
 }
-// Estima la inclinación del texto (grados): la que da filas más contrastadas al proyectar los píxeles oscuros.
-function estimateTilt(canvas){
- const k=Math.min(1,320/Math.max(canvas.width,canvas.height));
- const w=Math.max(8,Math.round(canvas.width*k)),h=Math.max(8,Math.round(canvas.height*k));
- const small=document.createElement('canvas');small.width=w;small.height=h;
- const sctx=small.getContext('2d',{willReadFrequently:true});sctx.drawImage(canvas,0,0,w,h);
- const data=sctx.getImageData(0,0,w,h).data,dark=[];
- let mean=0;for(let i=0;i<data.length;i+=4)mean+=data[i];mean/=data.length/4;
- for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(data[(y*w+x)*4]<mean*.8)dark.push(x,y);
- if(dark.length<40)return 0;
- let best=0,bestScore=-1;
- for(let deg=-18;deg<=18;deg+=2){
-  const t=deg*Math.PI/180,sin=Math.sin(t),cos=Math.cos(t),rows=new Float32Array(h*2);
-  for(let i=0;i<dark.length;i+=2){const y=Math.round((dark[i+1]-h/2)*cos-(dark[i]-w/2)*sin+h);if(y>=0&&y<rows.length)rows[y]++;}
-  let score=0;for(let y=1;y<rows.length;y++)score+=(rows[y]-rows[y-1])**2;
-  if(score>bestScore){bestScore=score;best=deg;}
+// Orientación de la línea impresa. Se trabaja en una imagen pequeña: se binariza con umbral local, se toman los
+// centros de los componentes conectados (caracteres y también las franjas de barras, que corren paralelas al
+// texto) y se busca la recta sobre la que se alinean más centros (Hough). Las barras no se decodifican; solo
+// aportan su posición, que va en la misma dirección que el texto, así no pueden fijar un ángulo perpendicular.
+function textComponents(image){
+ const k=Math.min(1,360/Math.max(image.width,image.height));
+ const w=Math.max(8,Math.round(image.width*k)),h=Math.max(8,Math.round(image.height*k));
+ const c=document.createElement('canvas');c.width=w;c.height=h;
+ const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(image,0,0,w,h);
+ const px=ctx.getImageData(0,0,w,h).data,gray=new Uint8Array(w*h);
+ for(let i=0,j=0;i<px.length;i+=4,j++)gray[j]=(px[i]*77+px[i+1]*150+px[i+2]*29)>>8;
+ const bin=localThreshold(gray,w,h),seen=new Uint8Array(w*h),maxArea=w*h*.02,points=[],stack=[];
+ for(let start=0;start<bin.length;start++){
+  if(bin[start]||seen[start])continue;
+  let area=0,sx=0,sy=0;seen[start]=1;stack.push(start);
+  while(stack.length){
+   const i=stack.pop(),x=i%w,y=(i-x)/w;area++;sx+=x;sy+=y;
+   if(x>0&&!bin[i-1]&&!seen[i-1]){seen[i-1]=1;stack.push(i-1);}
+   if(x<w-1&&!bin[i+1]&&!seen[i+1]){seen[i+1]=1;stack.push(i+1);}
+   if(y>0&&!bin[i-w]&&!seen[i-w]){seen[i-w]=1;stack.push(i-w);}
+   if(y<h-1&&!bin[i+w]&&!seen[i+w]){seen[i+w]=1;stack.push(i+w);}
+  }
+  if(area>=4&&area<=maxArea)points.push([sx/area,sy/area]);
  }
- return best;
+ return {points,w,h};
+}
+function houghAngle(points,from,to,step,bin=3){
+ let best=0,bestScore=-1,total=0;
+ for(let deg=from;deg<=to;deg+=step){
+  const t=deg*Math.PI/180,sin=Math.sin(t),cos=Math.cos(t),counts=new Map();
+  for(const [x,y] of points){const rho=Math.round((-x*sin+y*cos)/bin);counts.set(rho,(counts.get(rho)||0)+1);}
+  let score=0;for(const n of counts.values())score+=n*n;
+  total+=score;if(score>bestScore){bestScore=score;best=deg;}
+ }
+ return {angle:best,score:bestScore,contrast:bestScore/(total/Math.max(1,Math.round((to-from)/step)+1))};
+}
+// Devuelve el giro (grados horarios) que deja el texto horizontal, el giro alternativo de 180° y la
+// inclinación residual de cada mitad (perspectiva). Con pocas señales no se gira.
+function analyzeOrientation(image){
+ try{
+  const {points}=textComponents(image);
+  if(points.length<8)return {a1:0,a2:180,skew:0};
+  const coarse=houghAngle(points,-90,89,3),fine=houghAngle(points,coarse.angle-3,coarse.angle+3,1);
+  let phi=fine.angle,a1=-phi;if(a1<=-135)a1+=180;if(a1>135)a1-=180;
+  if(Math.abs(a1)<4)a1=0;
+  // Inclinación residual en cada mitad del texto ya girado (corrección de perspectiva).
+  const r=a1*Math.PI/180,cos=Math.cos(r),sin=Math.sin(r);
+  const rot=points.map(([x,y])=>[x*cos-y*sin,x*sin+y*cos]);
+  const xs=rot.map(q=>q[0]).sort((m,n)=>m-n),mid=xs[xs.length>>1];
+  const left=rot.filter(q=>q[0]<=mid),right=rot.filter(q=>q[0]>mid);
+  let skew=0;
+  if(left.length>=8&&right.length>=8){
+   const l=houghAngle(left,-20,20,1).angle,rr=houghAngle(right,-20,20,1).angle;
+   skew=rr-l;
+  }
+  return {a1,a2:a1>0?a1-180:a1+180,skew:Math.abs(skew)>=4?skew:0};
+ }catch{return {a1:0,a2:180,skew:0};}
+}
+// Perspectiva: cada franja vertical se desplaza según la inclinación local (interpolada entre izquierda y
+// derecha) para que las líneas converjan en horizontales.
+function correctPerspective(canvas,skewDeg){
+ if(!skewDeg)return canvas;
+ const W=canvas.width,H=canvas.height,strip=8,slope=Math.tan(skewDeg*Math.PI/180);
+ const dy=[];let acc=0;
+ for(let x=0;x<W;x+=strip){const t=(x+strip/2)/W-.5;acc-=slope*t*strip;dy.push(acc);}
+ const lo=Math.min(...dy),hi=Math.max(...dy),pad=Math.ceil(hi-lo),out=document.createElement('canvas');
+ out.width=W;out.height=H+pad;
+ const ctx=out.getContext('2d',{willReadFrequently:true});ctx.fillStyle='#fff';ctx.fillRect(0,0,out.width,out.height);
+ dy.forEach((d,i)=>ctx.drawImage(canvas,i*strip,0,strip,H,i*strip,Math.round(d-lo),strip,H));
+ return out;
 }
 function sharpen(gray,W,H){
  // Máscara de enfoque con desenfoque de caja 3x3.
@@ -391,6 +454,41 @@ function sharpen(gray,W,H){
   out[y*W+x]=r<0?0:r>255?255:r;
  }
  return out;
+}
+// Borra como imagen los componentes con forma de barra (altos y delgados, o bloques mucho más altos que un
+// carácter) una vez el texto está horizontal. No se decodifica nada: solo se limpian píxeles para que el OCR no
+// los confunda con letras. Los caracteres (altura típica) y los textos pegados a ellos se conservan.
+function eraseBarComponents(gray,W,H,fill=255){
+ const bin=localThreshold(gray,W,H),label=new Int32Array(W*H),boxes=[],stack=[];
+ for(let start=0;start<bin.length;start++){
+  if(bin[start]||label[start])continue;
+  const id=boxes.length+1;let minX=W,maxX=0,minY=H,maxY=0,area=0;label[start]=id;stack.push(start);
+  while(stack.length){
+   const i=stack.pop(),x=i%W,y=(i-x)/W;area++;
+   if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y;
+   if(x>0&&!bin[i-1]&&!label[i-1]){label[i-1]=id;stack.push(i-1);}
+   if(x<W-1&&!bin[i+1]&&!label[i+1]){label[i+1]=id;stack.push(i+1);}
+   if(y>0&&!bin[i-W]&&!label[i-W]){label[i-W]=id;stack.push(i-W);}
+   if(y<H-1&&!bin[i+W]&&!label[i+W]){label[i+W]=id;stack.push(i+W);}
+  }
+  boxes.push({minX,maxX,minY,maxY,area});
+ }
+ // La altura de carácter se estima sin los componentes que tocan el borde del recorte (restos de barras cortadas).
+ const heights=boxes.filter(b=>{const w=b.maxX-b.minX+1,h=b.maxY-b.minY+1;return b.minX>0&&b.minY>0&&b.maxX<W-1&&b.maxY<H-1&&h>=8&&w/h>=.25&&w/h<=1.6;}).map(b=>b.maxY-b.minY+1).sort((a,b)=>a-b);
+ if(heights.length<5)return;
+ const charH=heights[heights.length>>1],erase=new Uint8Array(boxes.length+1);
+ boxes.forEach((b,i)=>{
+  const w=b.maxX-b.minX+1,h=b.maxY-b.minY+1;
+  if(h>=charH*1.8&&(w/h<.3||h>=charH*2.4))erase[i+1]=1;
+ });
+ // Se dilata la zona borrada unos píxeles para quitar también el borde suavizado de cada barra.
+ const mask=new Uint8Array(W*H),r=Math.max(2,Math.round(charH*.12));
+ for(let i=0;i<label.length;i++)if(label[i]&&erase[label[i]])mask[i]=1;
+ const horiz=new Uint8Array(W*H);
+ for(let y=0;y<H;y++){let last=-1e9;for(let x=0;x<W;x++){if(mask[y*W+x])last=x;if(x-last<=r)horiz[y*W+x]=1;}
+  last=1e9;for(let x=W-1;x>=0;x--){if(mask[y*W+x])last=x;if(last-x<=r)horiz[y*W+x]=1;}}
+ for(let x=0;x<W;x++){let last=-1e9;for(let y=0;y<H;y++){if(horiz[y*W+x])last=y;if(y-last<=r)gray[y*W+x]=fill;}
+  last=1e9;for(let y=H-1;y>=0;y--){if(horiz[y*W+x])last=y;if(last-y<=r)gray[y*W+x]=fill;}}
 }
 function finishCanvas(canvas,{contrast=false,local=false,bars=true,sharp=false}={}){
  const ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -406,17 +504,21 @@ function finishCanvas(canvas,{contrast=false,local=false,bars=true,sharp=false}=
    for(let j=0;j<gray.length;j++){const v=Math.min(255,Math.max(0,(gray[j]-lo)*k));gray[j]=v;hist[v|0]++;}
   }
  }
- if(bars)eraseBarBands(gray,W,H,hist);
+ if(bars==='cc'){
+  // Se rellena con el nivel del papel (percentil 75), no con blanco, para no alterar el umbral local.
+  let acc=0,paper=255;const target=W*H*.75;for(let v=0;v<256;v++){acc+=hist[v];if(acc>=target){paper=v;break;}}
+  eraseBarComponents(gray,W,H,paper);
+ }
+ else if(bars)eraseBarBands(gray,W,H,hist);
  if(sharp)gray.set(sharpen(gray,W,H));
  const final=local?localThreshold(gray,W,H):gray;
  for(let i=0,j=0;i<a.length;i+=4,j++)a[i]=a[i+1]=a[i+2]=final[j];
  ctx.putImageData(pixels,0,0);
  return canvas;
 }
-function textCanvas(image,{angle=0,max=1000,contrast=false,local=false,bars=true,zoom=2,sharp=false,tilt=false}={}){
+function textCanvas(image,{angle=0,max=1000,contrast=false,local=false,bars=true,zoom=2,sharp=false,skew=0}={}){
  const scale=Math.min(zoom,max/Math.max(image.width,image.height));
- let base=renderRotated(image,angle,scale),skew=0;
- if(tilt){skew=-estimateTilt(base);if(skew)base=renderRotated(image,angle,scale,null,'',skew);}
+ const base=correctPerspective(renderRotated(image,angle,scale),skew);
  const canvas=finishCanvas(base,{contrast,local,bars,sharp});
  canvas.lcScale=scale;canvas.lcAngle=angle;
  return canvas;
@@ -429,29 +531,32 @@ async function recognizeText(worker,canvas,psm){
 // Flujo de lectura: una pasada rápida y, si hace falta, pasadas distintas hasta lograr un valor fiable.
 // Un valor se muestra si su palabra tiene confianza suficiente o si dos pasadas distintas coinciden;
 // un valor dudoso de una sola pasada no se devuelve. Se lee solo texto: no hay lectura de códigos de barras.
-// Primero las pasadas baratas; las variantes costosas (realce, enfoque, corrección de inclinación) solo se usan
-// si ninguna pasada anterior dio una serie o C MAC válida, sea cual sea su confianza. Los giros se prueban
-// antes que las variantes costosas. psm 11 (texto disperso) encuentra la línea aunque haya franjas de barras.
-const SCAN_STAGES=[
- {angle:0,max:1000,bars:false,tilt:true},
- {angle:0,max:1400,bars:false,contrast:true,zoom:3,tilt:true},
- {angle:0,max:1200,bars:false,psm:11,tilt:true},
- {angle:0,max:1000},
- {angle:0,max:1000,local:true,tilt:true},
- {angle:180,max:1000,bars:false,tilt:true},{angle:90,max:1000,bars:false,tilt:true},{angle:-90,max:1000,bars:false,tilt:true},
- {angle:0,max:1400,bars:false,contrast:true,sharp:true,tilt:true,zoom:3},
- {angle:0,max:1200,bars:false,local:true,sharp:true,tilt:true,zoom:3},
- {angle:180,max:1200,bars:false,psm:11,tilt:true},{angle:90,max:1200,bars:false,psm:11,tilt:true},{angle:-90,max:1200,bars:false,psm:11,tilt:true},
- {angle:180,max:1400,bars:false,contrast:true,sharp:true,tilt:true,zoom:3}
+// Primero las pasadas baratas en la orientación estimada; los giros alternativos (180°, ±90°) se prueban antes
+// que las variantes costosas (realce, enfoque), y solo si no hubo una serie o C MAC válida, sea cual sea la
+// confianza. psm 11 (texto disperso) encuentra la línea aunque haya franjas de barras.
+// 'a1' = giro estimado, 'a2' = giro estimado + 180°, 'p90'/'m90' = giro estimado ± 90°.
+const STAGE_TEMPLATES=[
+ {at:'a1',max:1000,bars:'cc'},
+ {at:'a1',max:1000,bars:'cc',local:true},
+ {at:'a2',max:1000,bars:'cc',local:true},
+ {at:'a1',max:1400,bars:'cc',contrast:true,zoom:3},
+ {at:'a2',max:1000,bars:'cc'},
+ {at:'a1',max:1200,bars:'cc',psm:11},
+ {at:'a1',max:1000,bars:false},
+ {at:'a1',max:1000},
+ {at:'a1',max:1000,local:true},
+ {at:'a2',max:1400,bars:false,contrast:true,zoom:3},
+ {at:'p90',max:1000,bars:false},{at:'m90',max:1000,bars:false},
+ {at:'a1',max:1400,bars:false,contrast:true,sharp:true,zoom:3},
+ {at:'a1',max:1200,bars:false,local:true,sharp:true,zoom:3},
+ {at:'a2',max:1200,bars:false,psm:11},{at:'p90',max:1200,bars:false,psm:11},{at:'m90',max:1200,bars:false,psm:11},
+ {at:'a2',max:1400,bars:false,contrast:true,sharp:true,zoom:3}
 ];
-const TALL_STAGES=[
- {angle:-90,max:1000,bars:false,tilt:true},{angle:90,max:1000,bars:false,tilt:true},
- {angle:-90,max:1400,bars:false,contrast:true,zoom:3,tilt:true},{angle:90,max:1400,bars:false,contrast:true,zoom:3,tilt:true},
- {angle:-90,max:1200,bars:false,psm:11,tilt:true},{angle:90,max:1200,bars:false,psm:11,tilt:true},
- {angle:-90,max:1000},{angle:90,max:1000},
- {angle:0,max:1000,bars:false,tilt:true},{angle:180,max:1000,bars:false,tilt:true},
- {angle:-90,max:1400,bars:false,contrast:true,sharp:true,tilt:true,zoom:3},{angle:90,max:1400,bars:false,contrast:true,sharp:true,tilt:true,zoom:3}
-];
+function buildStages(image){
+  const o=analyzeOrientation(image);const wrap=a=>a>180?a-360:a<=-180?a+360:a;
+ const angles={a1:o.a1,a2:o.a2,p90:wrap(o.a1+90),m90:wrap(o.a1-90)};
+ return STAGE_TEMPLATES.map(({at,...rest})=>({...rest,angle:angles[at],skew:at==='a1'||at==='a2'?o.skew:0}));
+}
 // Tiempo máximo de pasadas locales (ms). Tesseract no se interrumpe mientras corre, así que antes de cada
 // pasada se comprueba que cabe (duración de la pasada más lenta vista hasta ahora).
 const LOCAL_BUDGET_MS=4500;
@@ -485,9 +590,8 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
    :emtaHint?r.kind==='MAC'
    :r.kind==='Serie'&&knownSerial(r.value)||r.kind==='MAC');
   // Un recorte de una sola línea se lee como línea (PSM 7); uno de varias líneas, como bloque (PSM 6).
-  // Un recorte alto suele tener el texto girado: probar primero los giros de 90°.
-  const tall=image.height>=image.width*1.6;
-  const stages=tall?TALL_STAGES:SCAN_STAGES;
+  // La orientación y la inclinación se estiman una vez en una imagen pequeña (buildStages).
+  const stages=buildStages(image);
   const votes=new Map(),started=performance.now();
   let confidence=0,slowest=0;
   for(const [index,st] of stages.entries()){
@@ -507,7 +611,10 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
    if(usable(seen_)&&(!usable(read)||(seen_.kind==='Serie'&&knownSerial(seen_.value)&&!knownSerial(read.value))))read=seen_;
    if(!usable(read))continue;
    if(read.kind==='Serie')read={...read,value:normalizeSerial(read.value)};
-   if(read.kind==='MAC'&&ouiHfc[read.value.slice(0,6)]&&labeledMacValue(text)===read.value)return read;
+   // La aceptación inmediata por etiqueta + OUI solo vale con texto casi derecho; si la foto está girada o en
+   // perspectiva se aplican las reglas normales (confianza o dos pasadas).
+   const upright=Math.abs(st.angle%180)<=15&&!st.skew;
+   if(upright&&read.kind==='MAC'&&ouiHfc[read.value.slice(0,6)]&&labeledMacValue(text)===read.value)return read;
    if(wordConfidence(result,read.value)>=MIN_WORD_CONFIDENCE)return read;
    const seen=(votes.get(read.value)||0)+1;votes.set(read.value,seen);
    if(seen>=2)return read;
