@@ -127,7 +127,7 @@ function addOcrText(pool,raw,pass,emtaHint=false) {
   if(m){
    let cm=macCode(line.slice(m.index+m[0].length));
    // OCR a menudo separa "CM MAC (Node ID)" y el valor en renglones distintos.
-   if(!cm){const next=lines[i+1]||'';if(!/\b(?:MTA|WAN)\s*MAC\b/.test(next))cm=macCode(next);}
+   if(!cm){const next=lines[i+1]||'';if(!/\b(?:E?MTA|WAN)\s*MAC\b/.test(next))cm=macCode(next);}
    addRead(pool.cable,cm,3,pass);
   }
   const plain=line.match(/^MAC(?:\s+ADDRESS)?\s*[:#= -]+(.*)$/);
@@ -259,9 +259,15 @@ function visibleValue(raw,kind,ouiHfc={}){
  const tokens=new Set();
  for(const line of lines)for(const text of new Set([line,line.replace(/\s+/g,'')]))for(const token of text.match(/[A-Z0-9]{8,24}/g)||[])tokens.add(normalizeSerial(token));
  const known=one(new Set([...tokens].filter(knownSerial)));
- // Con un tipo de equipo elegido se acepta una única cadena alfanumérica sin prefijo conocido incompleto;
- // una cadena solo numérica o un MAC nunca se toman como serie.
- const generic=kind==='Serie'?one(new Set([...tokens].filter(t=>t.length>=12&&(t.match(/\d/g)||[]).length>=7&&/[G-Z]/.test(t)&&!/^[A-F0-9]{12}$/.test(t)&&!KNOWN_PREFIX.test(t)))):'';
+ // Con un tipo de equipo elegido se acepta una cadena sin formato conocido solo si es lo único que hay en su
+ // línea (con una etiqueta SN/S/N/serie opcional delante), tiene letras no hexadecimales y muchos dígitos.
+ // Una cadena solo numérica o un MAC nunca se toman como serie, ni un texto cualquiera de la etiqueta.
+ const isolated=new Set();
+ if(kind==='Serie')for(const line of lines){
+  const rest=line.replace(/^(?:[A-Z]{1,4}[\s\/.-]{0,2})?(?:SN|S\/N|S\.N|SERIAL(?:\s*NUMBER)?|SERIE|N[UÚ]MERO\s+DE\s+SERIE)?\s*[:#.=-]*\s*/,'');
+  if(/^[A-Z0-9]+(?: [A-Z0-9]+)?$/.test(rest)&&/^[A-Z0-9]{12,24}$/.test(rest.replace(/ /g,'')))isolated.add(normalizeSerial(rest.replace(/ /g,'')));
+ }
+ const generic=one(new Set([...isolated].filter(t=>(t.match(/\d/g)||[]).length>=7&&/[G-Z]/.test(t)&&!/^[A-F0-9]{12}$/.test(t)&&!KNOWN_PREFIX.test(t))));
  const value=known||generic;
  return value?{ok:true,kind:'Serie',value,...(device.model?device:{})}:null;
 }

@@ -8,6 +8,13 @@ LUCARIO EXP incluye componentes de terceros en `ocr/` para leer etiquetas de equ
 | Tesseract core (WASM) | `tesseract-core-simd.wasm.js` | Apache-2.0: `LICENSE-CORE.txt` |
 | Modelos de idioma tessdata_fast (inglés y español) | `eng.traineddata.gz`, `spa.traineddata.gz` | Apache-2.0: `NOTICE-ENG.txt`, `NOTICE-SPA.txt` |
 
+## Recortador de fotos (`assets/vendor/cropper/`)
+
+| Componente | Archivos | Licencia y avisos |
+| --- | --- | --- |
+| Cropper.js v1.5.13 (Chen Fengyuan) | `cropper.min.js`, `cropper.min.css` | MIT: `LICENSE-CROPPER.txt` |
+| Flujo de recorte, zoom y desplazamiento adaptado de `plantillas-extension` (AnGeLJoHnLl), reutilizado con autorización de la persona responsable del proyecto | `src/content/content.js` (funciones `lcOcrCropperModal` y `lcOcrCropOriginal`) | MIT: `LICENSE-plantillas-extension.txt` |
+
 ## Contenido de prueba sin licencia verificada
 
 La carpeta `simulador/fixtures/` (antes `AMERICA MOVIL_files/`) contiene una página guardada del navegador usada solo para el simulador local. Su origen y licencia no están documentados en el repositorio. No debe redistribuirse fuera del uso interno de pruebas hasta que se confirme.

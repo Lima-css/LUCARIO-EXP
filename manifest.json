@@ -45,9 +45,11 @@
         "*://*.laraigo.com/*"
       ],
       "js": [
+        "assets/vendor/cropper/cropper.min.js",
         "src/content/content.js"
       ],
       "css": [
+        "assets/vendor/cropper/cropper.min.css",
         "src/content/styles.css"
       ],
       "run_at": "document_idle"

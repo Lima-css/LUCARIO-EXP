@@ -9,7 +9,7 @@ LUCARIO-EXP · Guía de pruebas para Edge
 Para probar en un ticket ficticio:
 - Autocompletado → Aplicar campos a la plantilla: coloca la línea del equipo inmediatamente bajo su encabezado, sin líneas vacías. No envía por sí solo.
 - Solo plantilla mantiene los espacios originales para editar a mano.
-- Escanear equipo → clic en una foto del chat. Lee el SN o C MAC localmente y llena el campo sin abrir un visor ni pedir confirmación. Si el dato es ambiguo, el campo no cambia. Esc cancela la selección.
+- Escanear equipo → clic en una foto del chat (o arrastrar un recuadro): se abre la foto original en un recortador con zoom (rueda), recuadro ajustable y desplazamiento (botón derecho); Enter escanea y Esc cancela. El OCR usa los píxeles originales de la foto; si no se puede acceder a ella, se usa la captura visible de la zona arrastrada.
 - Para el simulador con OCR, inicia desde la carpeta raíz del repositorio (la que contiene manifest.json): py -m http.server 8765 --bind 127.0.0.1
   Luego abre http://127.0.0.1:8765/simulador/simulador.html. Usa datos ficticios.
 - No hagas pruebas de envío ni de cierre en un ticket real.
