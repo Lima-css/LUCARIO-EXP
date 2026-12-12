@@ -255,15 +255,15 @@ function interpret(text,kind,type,ouiHfc){
   }
   if(wantMac)return null;
  }
- // Criterios de plantillas-extension: el extractor del tipo elegido decide (con lectura de respaldo si hay tipo);
+ // Una serie de formato conocido completo se acepta tal cual; si no, criterios de plantillas-extension: el extractor del tipo elegido decide (con lectura de respaldo si hay tipo);
  // sin tipo se prueban ONT, deco y repetidor. No se añaden filtros de aceptación propios.
- let serial='',ua='';
+ let serial=knownSerialIn(text),ua='';
  const bare=Boolean(t);
- if(t==='REPETIDOR')serial=extractRepeaterData(text).serial;
+ if(serial);
+ else if(t==='REPETIDOR')serial=extractRepeaterData(text).serial;
  else if(t.startsWith('DECO')){const d=extractDecoData(text,t==='DECO HFC',bare);serial=d.serial;ua=d.ua;}
  else if(t==='ONT')serial=extractOntData(text,bare).serial;
  else serial=extractOntData(text,false).serial||extractDecoData(text,false,false).serial||extractRepeaterData(text).serial;
- serial=serial||knownSerialIn(text);
  if(!serial)return null;
  const device=detectDeviceModel(text);
  return {ok:true,kind:'Serie',value:serial,...(/^\d{7,18}$/.test(ua.replace(/-/g,''))?{ua:ua.replace(/-/g,'')}:{}),...(device.model?device:{})};
