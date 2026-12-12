@@ -6042,12 +6042,17 @@ container.setAttribute('data-darkreader-ignore', '');
         const row=document.createElement('div');row.className='lc-template-field';
         const title=document.createElement('label');title.textContent='CONFORMIDAD';
         const sel=document.createElement('select');sel.className='tpl-select';sel.id='lc-fill-'+index;title.htmlFor=sel.id;
-        LC_CONF.forEach(v=>sel.add(new Option(v,v)));
-        const cur=String(typeof localDraft[index]==='string'?localDraft[index]:parts[2]).trim().toUpperCase();
-        sel.value=LC_CONF.includes(cur)?cur:'ATENDIDO';
-        row.append(title,sel);host.append(row);
-        lcModes.entries.push({index,label:'CONFORMIDAD',multiline:true,state:()=>sel.value,get:()=>'CONFORMIDAD:  '+sel.value});
-        lcModes.confSelect=sel;
+        LC_CONF.forEach(v=>sel.add(new Option(v,v)));sel.add(new Option('OTRO (ESCRIBIR MANUAL)','__OTRO'));
+        const manual=document.createElement('input');manual.className='lc-auth-input';manual.autocomplete='off';manual.placeholder='Escribe la conformidad';manual.style.textTransform='uppercase';manual.setAttribute('aria-label','Conformidad manual');
+        const saved=String(typeof localDraft[index]==='string'?localDraft[index]:parts[2]).trim();
+        if(saved.startsWith('@@')){sel.value='__OTRO';manual.value=saved.slice(2);}
+        else{const cur=saved.toUpperCase();sel.value=LC_CONF.includes(cur)?cur:'ATENDIDO';}
+        const syncManual=()=>{manual.hidden=sel.value!=='__OTRO';};syncManual();
+        sel.addEventListener('change',()=>{syncManual();if(sel.value==='__OTRO')manual.focus();});
+        row.append(title,sel,manual);host.append(row);
+        const confText=()=>sel.value==='__OTRO'?manual.value.trim().toUpperCase():sel.value;
+        lcModes.entries.push({index,label:'CONFORMIDAD',multiline:true,state:()=>sel.value==='__OTRO'?'@@'+manual.value:sel.value,get:()=>'CONFORMIDAD:  '+confText()});
+        lcModes.confSelect=sel;lcModes.confText=confText;lcModes.confManual=manual;
         return;
       }
       if(key==='reenvio'&&parts&&/^OBS$/i.test(parts[1])){
@@ -6056,10 +6061,11 @@ container.setAttribute('data-darkreader-ignore', '');
         const inp=document.createElement('input');inp.className='lc-auth-input';inp.autocomplete='off';inp.id='lc-fill-'+index;title.htmlFor=inp.id;
         inp.style.textTransform='uppercase';inp.value=typeof localDraft[index]==='string'?localDraft[index]:'';
         title.htmlFor=inp.id;row.append(title,inp);host.append(row);
-        const sel=lcModes.confSelect;
-        const sync=()=>{row.hidden=!/^PENDIENTE/.test(sel?.value||'');};
-        sync();sel?.addEventListener('change',sync);
-        lcModes.entries.push({index,label:'OBS',state:()=>inp.value,get:()=>/^PENDIENTE/.test(sel?.value||'')?inp.value.trim().toUpperCase():''});
+        const sel=lcModes.confSelect,confText=lcModes.confText||(()=>sel?.value||'');
+        const pending=()=>/^PENDIENTE/.test(confText());
+        const sync=()=>{row.hidden=!pending();};
+        sync();sel?.addEventListener('change',sync);lcModes.confManual?.addEventListener('input',sync);
+        lcModes.entries.push({index,label:'OBS',state:()=>inp.value,get:()=>pending()?inp.value.trim().toUpperCase():''});
         return;
       }
       if(!parts||/^(?:N\. TICKET|TICKET|REALIZADO POR|ESTADO|CONFORMIDAD)$/i.test(parts[1]))return;
