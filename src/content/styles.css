@@ -1413,9 +1413,11 @@ body.lc-ocr-picking img {cursor:crosshair!important;}
 #lc-toa-status[data-state="cancelled"] {background:#455166;color:white}
 #lc-toa-status[data-state]:not([data-state=""]) :is(.lc-toa-worktype,.lc-toa-refresh,.lc-toa-message){color:white;font-size:11px}
 #lc-toa-status {
-  margin: 10px 8px 12px;
-  padding: 10px 12px;
+  margin: 8px 0;
+  padding: 8px 12px;
   gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
   border: 1px solid rgba(166, 201, 229, .25);
   border-radius: 12px;
   background-color: #243447;
