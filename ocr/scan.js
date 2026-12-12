@@ -1,5 +1,6 @@
 'use strict';
-// Lee solo identificadores del equipo. OCR.Space se usa como respaldo cuando el OCR local falla.
+// Lee solo identificadores del equipo a partir del texto visible (serie y C MAC). No decodifica códigos de barras.
+// OCR.Space se usa como respaldo cuando el OCR local no logra un valor confirmado.
 const SERIAL_FORMATS=[
  /^(?:48575443|5A544547|414C434C)[0-9A-F]{7,9}$/,
  /^53[0-9A-F]{13,14}$/,
@@ -21,7 +22,7 @@ function macCode(input){
 }
 const one=set=>set.size===1?[...set][0]:'';
 function scanCandidates(ouiHfc={}){
- return {bars:new Set(),regions:[],serial:new Map(),cable:new Map(),mac:new Map(),ua:new Map(),models:new Map(),ouiHfc,emtaDetected:false};
+ return {serial:new Map(),cable:new Map(),mac:new Map(),ua:new Map(),models:new Map(),ouiHfc,emtaDetected:false};
 }
 function addRead(map,v,weight,pass){
  if(!v)return;
@@ -146,17 +147,18 @@ function addOcrText(pool,raw,pass,emtaHint=false) {
       ||text.match(/^(ZTEY[A-Z0-9][ \t]*[A-Z0-9][ \t]*[A-Z0-9][ \t]*[A-Z0-9][ \t]*\d{7,8})(?![A-Z0-9])/)?.[1]?.replace(/[ \t]/g,'')
       ||text.match(/^(GZ\d{3,7}[ \t]+\d{7,11})(?!\d)/)?.[1]?.replace(/[ \t]/g,'')||'';
   if(known && (/^ZTEY[A-Z0-9]{3,7}\d{5,8}$/.test(known)||knownSerial(known))){addRead(pool.serial,known,3,pass);if(device.model)pool.models.set(known,device);}
+  // Si la etiqueta se leyó mal ("STB SN" -> "STR ™"), un token con formato estricto de serie sigue siendo válido.
+  if(!known&&!labels.skip.test(line))for(const token of line.match(/[A-Z0-9]{12,24}/g)||[]){
+   if(knownSerial(token)){addRead(pool.serial,token,3,pass);if(device.model)pool.models.set(token,device);}
+  }
  }
 }
 function chooseLabel(pool,expected,strong=false,emtaHint=false) {
- const verified=new Set([...pool.bars].filter(knownSerial));
- if(expected!=='MAC'&&verified.size>1)return null;
- const pick=(map,min=1)=>one(new Set([...map].filter(([value,x])=>x.weight>=min&&(!strong||x.weight>=3||x.passes.size>1||pool.bars.has(value))).map(([v])=>v)));
- const serial=one(verified)||pick(pool.serial);
- const barcodeMacs=[...pool.bars].filter(v=>/^[A-F0-9]{12}$/.test(v));
+ const pick=(map,min=1)=>one(new Set([...map].filter(([value,x])=>x.weight>=min&&(!strong||x.weight>=3||x.passes.size>1)).map(([v])=>v)));
+ const serial=pick(pool.serial);
  // Una MAC acompañada por su etiqueta CM es inequívoca; no requiere dos lecturas OCR.
  const cable=one(new Set([...pool.cable].filter(([value,x])=>x.weight>=3).map(([value])=>value)));
- const mac=pool.cable.size?cable:barcodeMacs.length>1?'':pick(pool.mac);
+ const mac=pool.cable.size?cable:pick(pool.mac);
  const ua=pick(pool.ua);
  const result=(kind,value)=>{
   if(!value)return null;
@@ -169,8 +171,6 @@ function chooseLabel(pool,expected,strong=false,emtaHint=false) {
  if(expected==='MAC')return result('MAC',mac);
  if(expected!=='equipo')return null;
  if(pool.cable.size)return result('MAC',cable);
- // Una etiqueta de módem con varios MAC no debe devolver otro identificador en su lugar.
- if(barcodeMacs.length>1)return null;
  const serialModel=pool.models.get(serial)||{};
  const emta=emtaHint||pool.emtaDetected||serialModel.equipmentType==='EMTA'||Boolean(mac&&pool.ouiHfc[mac.replace(/[^A-F0-9]/g,'').slice(0,6)]);
  if(emta)return result('MAC',mac);
@@ -179,7 +179,7 @@ function chooseLabel(pool,expected,strong=false,emtaHint=false) {
 const runtime=globalThis.chrome?.runtime;
 const here=file=>new URL(file,location.href).href;
 const OCR_SPACE_KEYS=['\x4b\x38\x32\x36\x39\x39\x37\x32\x31\x31\x38\x38\x39\x35\x37','\x4b\x38\x31\x31\x33\x33\x38\x37\x30\x36\x38\x38\x39\x35\x37'];
-let workerPromise=null,processing=false,barReady=false,hfcOuiPromise=null,nativeBarcodeDetectorPromise=null;
+let workerPromise=null,processing=false,hfcOuiPromise=null,workerParams='';
 async function loadHfcOui(){
  if(!hfcOuiPromise)hfcOuiPromise=(async()=>{
   try{
@@ -237,218 +237,166 @@ async function scanWithOcrSpace(pool,image,kind,emtaHint=false){
   return result?{...result,engine:'OCR.Space'}:null;
  }catch{return null;}
 }
-async function readLabelBars(input,pool,rememberRegions=false,fast=false){
- if(!globalThis.ZXingWASM)return;
- try {
-  if(!barReady){
-   ZXingWASM.prepareZXingModule({overrides:{locateFile:path=>here(path)}});
-   barReady=true;
-  }
-  const options=fast
-   ?{formats:['Code128','Code39','Code93','ITF'],tryHarder:false,tryRotate:false,tryDownscale:false,maxNumberOfSymbols:8}
-   :{formats:['Code128','Code39','Code93','ITF'],tryHarder:true,tryRotate:true,tryDownscale:true,maxNumberOfSymbols:16};
-  for(const r of await ZXingWASM.readBarcodes(input,options)){
-   const v=r.text.trim().toUpperCase();
-   if(/^[A-Z0-9-]{7,23}$/.test(v)){
-    pool.bars.add(v);
-    if(rememberRegions&&/^[A-F0-9]{12}$/.test(v)&&r.orientation===0&&r.position&&!pool.regions.some(region=>region.value===v)){
-     pool.regions.push({value:v,pos:r.position});
-    }
-   }
-  }
- } catch { /* Sin lector de barras se sigue usando el OCR local. */ }
-}
-async function readNativeLabelBars(image,pool,rememberRegions=false){
- if(typeof globalThis.BarcodeDetector!=='function')return false;
- try{
-  if(!nativeBarcodeDetectorPromise)nativeBarcodeDetectorPromise=BarcodeDetector.getSupportedFormats().then(formats=>{
-   const supported=['code_128','code_39','code_93','itf'].filter(format=>formats.includes(format));
-   return supported.length?new BarcodeDetector({formats:supported}):null;
-  }).catch(()=>null);
-  const detector=await nativeBarcodeDetectorPromise;if(!detector)return false;
-  const results=await detector.detect(image);
-  for(const result of results){
-   const value=String(result.rawValue||'').trim().toUpperCase();
-   if(!/^[A-Z0-9-]{7,23}$/.test(value))continue;
-   pool.bars.add(value);
-   const box=result.boundingBox;
-   if(rememberRegions&&/^[A-F0-9]{12}$/.test(value)&&box&&box.width>=box.height&&
-      !pool.regions.some(region=>region.value===value)){
-    const left=Number.isFinite(box.left)?box.left:box.x,top=Number.isFinite(box.top)?box.top:box.y;
-    pool.regions.push({value,pos:{topLeft:{x:left,y:top},topRight:{x:left+box.width,y:top}}});
-   }
-  }
-  return results.length>0;
- }catch{return false;}
-}
-function regionCanvas(image,x,y,w,h,target){
+// ---- OCR de texto visible ----
+// Las franjas de barras se borran como imagen antes del OCR porque confunden la segmentación por líneas.
+// Nunca se decodifican: el valor sale siempre de los caracteres impresos.
+function renderRotated(image,angle,scale,region,filter=''){
+ const sw=image.width*scale,sh=image.height*scale,turned=Math.abs(angle)===90;
+ const W=turned?sh:sw,H=turned?sw:sh,r=region||{x:0,y:0,w:W,h:H};
  const canvas=document.createElement('canvas');
- const scale=Math.min(3,target/w);
- canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
- if(!canvas.width||!canvas.height)return null;
- const ctx=canvas.getContext('2d');
- ctx.filter='grayscale(1) contrast(1.5)';
- ctx.drawImage(image,x,y,w,h,0,0,canvas.width,canvas.height);
- return canvas;
-}
-async function readCableRegions(worker,image,pool){
- if(!pool.regions.length || pool.regions.length>8)return false;
- for(const {value,pos:{topLeft:l,topRight:r}} of pool.regions){
-  const w=r.x-l.x;
-  const x=Math.max(0,l.x-Math.round(w*.08));
-  const y=Math.max(0,Math.min(l.y,r.y)-Math.round(w*.16));
-  const h=Math.max(l.y,r.y)-y+Math.round(w*.025);
-  if(w<32||h<10||x>=image.width||y>=image.height)continue;
-  const canvas=regionCanvas(image,x,y,Math.min(image.width-x,Math.round(1.16*w)),Math.min(image.height-y,h),1300);
-  if(!canvas)continue;
-  await worker.setParameters({tessedit_pageseg_mode:'7'});
-  const result=await worker.recognize(canvas);
-  const txt=result.data.text.normalize('NFKC').toUpperCase().trim();
-  const match=txt.match(labels.cable);
-  if(!match)continue;
-  const printed=macCode(txt.slice(match.index+match[0].length));
-  if(printed&&printed!==value)continue;
-  // La etiqueta CM sobre su propio código comprueba el tipo de MAC.
-  if(printed===value||/\bNODE\s*ID\b/.test(match[0])&&result.data.confidence>=65){
-   addRead(pool.cable,value,3,'barcode-label');
-   return true;
-  }
- }
- return false;
-}
-function labelCanvas(image,rotation,contrast,sharpen=false){
- const max=Math.max(image.width,image.height);
- const scale=Math.min(2600/max,Math.max(1,1600/max));
- const w=Math.round(image.width*scale),h=Math.round(image.height*scale);
- const canvas=document.createElement('canvas');
- const rad=rotation*Math.PI/180;
- const ax=Math.abs(Math.cos(rad)),ay=Math.abs(Math.sin(rad));
- canvas.width=Math.round(w*ax+h*ay);canvas.height=Math.round(w*ay+h*ax);
+ canvas.width=Math.max(1,Math.round(r.w));canvas.height=Math.max(1,Math.round(r.h));
  const ctx=canvas.getContext('2d',{willReadFrequently:true});
  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
- ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(rotation*Math.PI/180);
- ctx.drawImage(image,-w/2,-h/2,w,h);
- if(contrast){
-  const pixels=ctx.getImageData(0,0,canvas.width,canvas.height), a=pixels.data, hist=new Uint32Array(256);
-  for(let i=0;i<a.length;i+=4){
-   const gray=(a[i]*77+a[i+1]*150+a[i+2]*29)>>8;
-   hist[gray]++;a[i]=a[i+1]=a[i+2]=gray;
+ ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+ if(filter)ctx.filter=filter;
+ ctx.translate(-r.x,-r.y);ctx.translate(W/2,H/2);ctx.rotate(angle*Math.PI/180);
+ ctx.drawImage(image,-sw/2,-sh/2,sw,sh);
+ return canvas;
+}
+function eraseBarBands(gray,W,H,hist){
+ // Bloque con mucha variación horizontal y casi ninguna vertical = franja de barras (aunque esté inclinada).
+ const B=Math.max(8,Math.round(Math.max(W,H)/90)),bw=Math.ceil(W/B),bh=Math.ceil(H/B);
+ const flag=new Uint8Array(bw*bh);
+ for(let by=0;by<bh;by++)for(let bx=0;bx<bw;bx++){
+  let gx=0,gy=0,n=0;
+  const x1=Math.min(W-1,(bx+1)*B),y1=Math.min(H-1,(by+1)*B);
+  for(let y=Math.max(1,by*B);y<y1;y++)for(let x=Math.max(1,bx*B);x<x1;x++){
+   const k=y*W+x;gx+=Math.abs(gray[k+1]-gray[k-1]);gy+=Math.abs(gray[k+W]-gray[k-W]);n++;
   }
-  const cut=Math.floor(canvas.width*canvas.height*.009);
-  let lo=0,hi=255,acc=0;
+  if(n&&gx/n>=18&&gx>3.2*gy)flag[by*bw+bx]=1;
+ }
+ // Varias barras seguidas en horizontal; se dilata un bloque para cubrir los bordes.
+ const keep=new Uint8Array(bw*bh);
+ for(let by=0;by<bh;by++)for(let bx=0;bx<bw;bx++){
+  if(!flag[by*bw+bx])continue;
+  let run=1,l=bx-1,r=bx+1;
+  while(l>=0&&flag[by*bw+l]){run++;l--;}
+  while(r<bw&&flag[by*bw+r]){run++;r++;}
+  if(run>=4)keep[by*bw+bx]=1;
+ }
+ let fill=255,acc=0;
+ for(let v=0;v<256;v++){acc+=hist[v];if(acc>=W*H*.9){fill=v;break;}}
+ const erase=new Uint8Array(bw*bh);
+ for(let by=0;by<bh;by++)for(let bx=0;bx<bw;bx++)if(keep[by*bw+bx])
+  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+   const y=by+dy,x=bx+dx;if(y>=0&&y<bh&&x>=0&&x<bw)erase[y*bw+x]=1;
+  }
+ for(let by=0;by<bh;by++)for(let bx=0;bx<bw;bx++){
+  if(!erase[by*bw+bx])continue;
+  for(let y=by*B;y<Math.min(H,(by+1)*B);y++)for(let x=bx*B;x<Math.min(W,(bx+1)*B);x++)gray[y*W+x]=fill;
+ }
+}
+function localThreshold(gray,W,H){
+ // Umbral local: el texto oscuro sobre papel queda negro y el fondo uniforme (incluso oscuro) queda blanco.
+ const stride=W+1,sum=new Uint32Array(stride*(H+1));
+ for(let y=0;y<H;y++){
+  let row=0;
+  for(let x=0;x<W;x++){row+=gray[y*W+x];sum[(y+1)*stride+x+1]=sum[y*stride+x+1]+row;}
+ }
+ const r=Math.max(12,Math.round(Math.min(W,H)/8)),out=new Uint8Array(W*H);
+ for(let y=0;y<H;y++){
+  const y0=Math.max(0,y-r),y1=Math.min(H,y+r+1);
+  for(let x=0;x<W;x++){
+   const x0=Math.max(0,x-r),x1=Math.min(W,x+r+1);
+   const mean=(sum[y1*stride+x1]-sum[y0*stride+x1]-sum[y1*stride+x0]+sum[y0*stride+x0])/((x1-x0)*(y1-y0));
+   out[y*W+x]=gray[y*W+x]<mean*.88?0:255;
+  }
+ }
+ return out;
+}
+function finishCanvas(canvas,{contrast=false,local=false}={}){
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});
+ const W=canvas.width,H=canvas.height,pixels=ctx.getImageData(0,0,W,H),a=pixels.data;
+ const gray=new Uint8Array(W*H),hist=new Uint32Array(256);
+ for(let i=0,j=0;i<a.length;i+=4,j++){const v=(a[i]*77+a[i+1]*150+a[i+2]*29)>>8;gray[j]=v;hist[v]++;}
+ if(contrast){
+  const cut=Math.floor(W*H*.009);let lo=0,hi=255,acc=0;
   while(lo<254&&(acc+=hist[lo])<cut)lo++;
   acc=0;while(hi>1&&(acc+=hist[hi])<cut)hi--;
   if(hi-lo>30){
-   const scale=255/(hi-lo);
-   for(let i=0;i<a.length;i+=4)a[i+1]=a[i+2]=a[i]=Math.min(255,Math.max(0,(a[i]-lo)*scale));
+   const k=255/(hi-lo);hist.fill(0);
+   for(let j=0;j<gray.length;j++){const v=Math.min(255,Math.max(0,(gray[j]-lo)*k));gray[j]=v;hist[v|0]++;}
   }
-  if(sharpen){
-   const stride=canvas.width, gray=new Uint8Array(canvas.width*canvas.height);
-   for(let i=0,j=0;i<a.length;i+=4,j++)gray[j]=a[i];
-   for(let y=1;y<canvas.height-1;y++) for(let x=1;x<stride-1;x++){
-    const i=y*stride+x, v=gray[i], blurred=(gray[i-1]+gray[i+1]+gray[i-stride]+gray[i+stride])/4;
-    const sharp=Math.min(255,Math.max(0,v+(v-blurred)*1.15));
-    a[4*i]=a[4*i+1]=a[4*i+2]=sharp;
-   }
-  }
-  ctx.putImageData(pixels,0,0);
  }
+ eraseBarBands(gray,W,H,hist);
+ const final=local?localThreshold(gray,W,H):gray;
+ for(let i=0,j=0;i<a.length;i+=4,j++)a[i]=a[i+1]=a[i+2]=final[j];
+ ctx.putImageData(pixels,0,0);
  return canvas;
 }
-function preprocessCanvasForOCR(source,maxSize=1100){
- const w=source.width,h=source.height;
- const smallTextPass=maxSize<=640;
- // La pasada rápida trabaja con menos píxeles y sin ampliar recortes normales.
- // Las pasadas de respaldo conservan la resolución alta para imágenes difíciles.
- const scale=Math.min(w<(smallTextPass?360:1000)&&h<(smallTextPass?360:1000)?1.5:1,maxSize/Math.max(w,h));
- const canvas=document.createElement('canvas');
- canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
- const ctx=canvas.getContext('2d',smallTextPass?undefined:{willReadFrequently:true});
- ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
- ctx.drawImage(source,0,0,canvas.width,canvas.height);
- if(!smallTextPass)try{
-  const pixels=ctx.getImageData(0,0,canvas.width,canvas.height),data=pixels.data;
-  for(let i=0;i<data.length;i+=4){
-   const gray=.299*data[i]+.587*data[i+1]+.114*data[i+2];
-   const enhanced=Math.max(0,Math.min(255,(gray-128)*1.3+128));
-   data[i]=data[i+1]=data[i+2]=enhanced;
-  }
-  ctx.putImageData(pixels,0,0);
- }catch{/* Si el navegador limita getImageData, dejar el original escalado. */}
+function textCanvas(image,{angle=0,max=1000,contrast=false,local=false}={}){
+ const scale=Math.min(2,max/Math.max(image.width,image.height));
+ const canvas=finishCanvas(renderRotated(image,angle,scale),{contrast,local});
+ canvas.lcScale=scale;canvas.lcAngle=angle;
  return canvas;
+}
+async function recognizeText(worker,canvas,psm){
+ const params=String(psm);
+ if(workerParams!==params){await worker.setParameters({tessedit_pageseg_mode:params,tessedit_char_whitelist:''});workerParams=params;}
+ return (await worker.recognize(canvas)).data;
+}
+// Flujo de lectura: una pasada rápida y, si hace falta, pasadas distintas hasta lograr un valor fiable.
+// Un valor se muestra si su palabra tiene confianza suficiente o si dos pasadas distintas coinciden;
+// un valor dudoso de una sola pasada no se devuelve. Se lee solo texto: no hay lectura de códigos de barras.
+const SCAN_STAGES=[
+ {angle:0,max:1000},
+ {angle:0,max:1000,local:true},
+ {angle:0,max:1300,contrast:true,minConfidence:35},
+ {angle:180,max:800},{angle:90,max:800},{angle:-90,max:800}
+];
+const ROTATE_BELOW_CONFIDENCE=45;
+// Tiempo máximo de pasadas locales antes de pasar al respaldo (ms).
+const LOCAL_BUDGET_MS=1800;
+// Umbral empírico (confianza 0-100 de Tesseract para la palabra del valor).
+const MIN_WORD_CONFIDENCE=80;
+function wordConfidence(data,value){
+ const norm=t=>String(t||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+ const target=norm(value),parts=(data.words||[]).filter(w=>{const t=norm(w.text);return t.length>=3&&target.includes(t);});
+ return parts.length?Math.min(...parts.map(w=>w.confidence)):0;
 }
 async function scanMessage({kind,mime,base64,equipmentType=''}){
  if(processing||!['Serie','MAC','UA','equipo'].includes(kind)||typeof base64!=='string'||base64.length>16*1024*1024)return {ok:false};
  processing=true;
- let image;
+ let image,ouiHfc={};
  try {
   const data=atob(base64);
   if(!data.length||data.length>12*1024*1024)return {ok:false};
   const blob=new Blob([Uint8Array.from(data,c=>c.charCodeAt(0))],{type:mime});
   image=await createImageBitmap(blob);
-  const pool=scanCandidates({});
   const emtaHint=String(equipmentType).toUpperCase()==='EMTA';
   const ouiPromise=kind==='MAC'||kind==='equipo'?loadHfcOui():Promise.resolve({});
   let worker;
   try{worker=await getWorker();}
-  catch{return await scanWithOcrSpace(pool,image,kind,emtaHint)||{ok:false};}
-  // Primero reconocer los caracteres visibles en la selección del usuario.
-  // PSM 7 favorece una línea de serie o MAC y evita pasar por lectores de barras.
-  const textOnlySeries=kind==='Serie'||kind==='equipo'&&!emtaHint;
-  await worker.setParameters({
-   tessedit_pageseg_mode:'7',
-   tessedit_char_whitelist:textOnlySeries?'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-:/ .':''
-  });
-  const firstText=await worker.recognize(preprocessCanvasForOCR(image,640));
-  addOcrText(pool,firstText.data.text,'text-fast',emtaHint);
-  const textResult=chooseLabel(pool,kind,true,emtaHint);
-  if(kind==='Serie'&&textResult?.kind==='Serie')return textResult;
-  if(kind==='equipo'&&textResult&&(
-   emtaHint?textResult.kind==='MAC'&&pool.cable.has(textResult.value)
-    :textResult.kind==='Serie'&&knownSerial(textResult.value)||textResult.kind==='MAC'&&pool.cable.has(textResult.value)
-  ))return textResult;
-  if(kind==='MAC'&&textResult?.kind==='MAC'&&pool.cable.has(textResult.value))return textResult;
-  if(kind==='UA'&&textResult?.kind==='UA')return textResult;
-  pool.ouiHfc=await ouiPromise;
-  // Lectura de códigos solo de respaldo para recortes donde el OCR no encontró texto.
-  await readNativeLabelBars(image,pool,true);
-  const quickBars=kind==='Serie'||kind==='equipo'&&!emtaHint||kind==='MAC';
-  if(kind!=='MAC'||!pool.regions.length)await readLabelBars(blob,pool,true,quickBars);
-  if(kind==='MAC'&&!pool.regions.length)await readLabelBars(blob,pool,true,false);
-  const barcodeResult=chooseLabel(pool,kind,true,emtaHint);
-  if((kind==='Serie'||kind==='equipo')&&barcodeResult?.kind==='Serie'&&knownSerial(barcodeResult.value))return barcodeResult;
-  const hfcBarcode=[...pool.bars].some(value=>/^[A-F0-9]{12}$/.test(value)&&pool.ouiHfc[value.slice(0,6)]);
-  if(kind==='MAC'||(kind==='equipo'&&(emtaHint||hfcBarcode))){
-   await readCableRegions(worker,image,pool);
-   const cable=chooseLabel(pool,kind,true,emtaHint);
-   if(cable?.kind==='MAC')return cable;
+  catch{return await scanWithOcrSpace(scanCandidates({}),image,kind,emtaHint)||{ok:false};}
+  ouiHfc=await ouiPromise;
+  // Un valor es utilizable si cumple las reglas existentes de serie ONT, C MAC de EMTA y UA.
+  const usable=r=>Boolean(r)&&(
+   kind==='Serie'?r.kind==='Serie'
+   :kind==='UA'?r.kind==='UA'
+   :kind==='MAC'?r.kind==='MAC'
+   :emtaHint?r.kind==='MAC'
+   :r.kind==='Serie'&&knownSerial(r.value)||r.kind==='MAC');
+  // Un recorte de una sola línea se lee como línea (PSM 7); uno de varias líneas, como bloque (PSM 6).
+  const psm=image.width/image.height>=6?7:6;
+  const votes=new Map(),started=performance.now();
+  let confidence=0;
+  for(const [index,st] of SCAN_STAGES.entries()){
+   if(index>0&&performance.now()-started>LOCAL_BUDGET_MS)break;
+   // Girar solo si el texto en posición normal no se entiende; el realce solo si hay texto legible.
+   if(st.angle!==0&&confidence>=ROTATE_BELOW_CONFIDENCE)continue;
+   if(st.minConfidence&&confidence<st.minConfidence)continue;
+   const result=await recognizeText(worker,textCanvas(image,st),psm);
+   if(index===0)confidence=result.confidence||0;
+   const pool=scanCandidates(ouiHfc);
+   addOcrText(pool,result.text,'text'+index,emtaHint);
+   const read=chooseLabel(pool,kind,true,emtaHint);
+   if(!usable(read))continue;
+   if(wordConfidence(result,read.value)>=MIN_WORD_CONFIDENCE)return read;
+   const seen=(votes.get(read.value)||0)+1;votes.set(read.value,seen);
+   if(seen>=2)return read;
   }
-  // OCR de bloque y rotaciones quedan como respaldo para fotos complejas o inclinadas.
-  await worker.setParameters({tessedit_pageseg_mode:'6',tessedit_char_whitelist:''});
-  const angles=[0,180,90,-90];
-  for(const angle of angles){
-   const source=angle===0?image:labelCanvas(image,angle,false,false);
-   const canvas=preprocessCanvasForOCR(source);
-   const result=await worker.recognize(canvas);
-   addOcrText(pool,result.data.text,angle,emtaHint);
-   const certain=chooseLabel(pool,kind,true,emtaHint);
-   if(certain&&(certain.kind==='MAC'||kind==='Serie'&&certain.kind==='Serie')){
-    // El MAC solo se confirma con su etiqueta, y se coteja con el código si está disponible.
-    if(certain.kind!=='MAC'||pool.cable.has(certain.value)||pool.mac.get(certain.value)?.passes.size>1)return certain;
-   }
-   if(angle===0&&(kind==='Serie'||kind==='equipo')){
-    for(const tilt of [4,-4]){
-     const tilted=labelCanvas(image,tilt,true,true);
-     await readLabelBars(tilted.getContext('2d').getImageData(0,0,tilted.width,tilted.height),pool);
-     const serial=chooseLabel(pool,kind,true,emtaHint);
-     if(serial?.kind==='Serie'&&knownSerial(serial.value))return serial;
-    }
-   }
-  }
-  // El respaldo en nube se llama solo si el OCR incluido no obtuvo un identificador claro.
-  const local=chooseLabel(pool,kind,true,emtaHint);
-  if(local)return local;
-  return await scanWithOcrSpace(pool,image,kind,emtaHint)||{ok:false};
+  // Fotos difíciles: respaldo en nube. Un valor local dudoso no se devuelve.
+  return await scanWithOcrSpace(scanCandidates(ouiHfc),image,kind,emtaHint)||{ok:false};
  }catch{return {ok:false};}
  finally {
   image?.close?.();

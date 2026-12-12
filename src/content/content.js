@@ -5836,7 +5836,7 @@ container.setAttribute('data-darkreader-ignore', '');
     job.ticketWatch = setInterval(() => { if (!lcOcrCurrent(job)) lcStopOcr(job); }, 350);
     const layer=document.createElement('div');layer.className='lc-ocr-crop-overlay';layer.setAttribute('role','application');
     const hint=document.createElement('div');hint.className='lc-ocr-crop-hint';
-    hint.textContent=kind==='MAC'?'Recorta la etiqueta C MAC y su código de barras · Esc para cancelar'
+    hint.textContent=kind==='MAC'?'Recorta la línea de la C MAC con su etiqueta · Esc para cancelar'
       :kind==='Serie'?'Recorta la serie y su etiqueta · Esc para cancelar'
         :'Recorta la serie o la etiqueta C MAC · Esc para cancelar';
     const box=document.createElement('div');box.className='lc-ocr-crop-box';layer.append(hint,box);document.documentElement.append(layer);job.cropLayer=layer;
@@ -5880,12 +5880,12 @@ container.setAttribute('data-darkreader-ignore', '');
         else showToast(job.ontOnly
           ? 'No encontré una serie ONT válida (normalmente 16 caracteres). Recorta la etiqueta completa y procura que el texto quede derecho.'
           : job.kind==='MAC'
-            ? 'No pude leer la C MAC. Recorta la etiqueta C MAC junto con su código de barras y procura que quede derecha.'
+            ? 'No pude leer la C MAC. Recorta la línea de la C MAC con su etiqueta y procura que el texto quede derecho y nítido.'
             : 'No pude leer una serie clara. Recorta la etiqueta completa y procura que el texto quede derecho.', 'warning');
       } catch { showToast('No se pudo leer ese recorte. Intenta seleccionarlo otra vez.', 'warning'); }
       finally { lcStopOcr(job); }
     }
-    showToast(kind==='MAC'?'Recorta C MAC junto con su código de barras. Puedes ampliar primero la foto.'
+    showToast(kind==='MAC'?'Recorta la línea de la C MAC con su etiqueta. Puedes ampliar primero la foto.'
       :'Recorta la serie y su etiqueta. Puedes ampliar primero la foto.','info');
   }
 

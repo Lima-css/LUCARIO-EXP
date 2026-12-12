@@ -22,7 +22,7 @@ Extensión Manifest V3 para Edge y Chrome. La versión vigente está en [`manife
 | Función | Qué hace | Código |
 | --- | --- | --- |
 | Panel de ticket | Respuestas operativas, plantillas, seguimiento y cierre (**Completado** / **Irrelevante**, **Cerrar ya** con confirmación, consulta adicional con plazo de 3 minutos) | [`src/content/`](src/content) |
-| Escanear equipo | Lee serie y MAC desde una foto del chat con OCR local (Tesseract + ZXing) | [`ocr/`](ocr), [`src/bridges/sac-bridge.js`](src/bridges/sac-bridge.js) |
+| Escanear equipo | Lee serie y MAC desde una foto del chat con OCR local de texto (Tesseract); no lee códigos de barras | [`ocr/`](ocr), [`src/bridges/sac-bridge.js`](src/bridges/sac-bridge.js) |
 | Historial SAC | Consulta por serie de ONT usando una sesión SAC abierta en otra pestaña | [`src/bridges/sac-bridge.js`](src/bridges/sac-bridge.js) |
 | Consulta TOA | Busca un SOT usando una pestaña TOA (Oracle) abierta | [`src/toa/`](src/toa), [`src/background/`](src/background) |
 | Notificaciones | Avisos de tickets nuevos y de cierres | [`src/background/`](src/background) |
@@ -74,6 +74,6 @@ docs/                guía de pruebas y notas de referencia
 
 ## 📜 Créditos y licencias
 
-El OCR local usa [Tesseract.js](https://github.com/naptha/tesseract.js) y los modelos `tessdata_fast` (Apache-2.0), y [ZXing-WASM](https://github.com/Sec-ant/zxing-wasm) (MIT). Los textos de licencia están en [`ocr/`](ocr) y el resumen en [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+El OCR local usa [Tesseract.js](https://github.com/naptha/tesseract.js) y los modelos `tessdata_fast` (Apache-2.0) (Apache-2.0). Los textos de licencia están en [`ocr/`](ocr) y el resumen en [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 La licencia del código propio de LUCARIO-EXP está pendiente de definir.

@@ -26,7 +26,7 @@ HISTORIAL SAC
 - El simulador utiliza exclusivamente casos ficticios: prueba con ZTEG12345678.
 
 OCR DE EQUIPOS
-- Pulsa Escanear equipo y elige una foto del chat. Lee la etiqueta y los códigos de barras localmente, sin recortador ni visor. Si el identificador no es seguro, el campo no cambia.
+- Pulsa Escanear equipo y elige una foto del chat. Recorta la línea de la serie o de la C MAC con su etiqueta. Lee solo los caracteres visibles (no lee códigos de barras), localmente. Si el valor no es fiable, el campo no cambia y se usa el respaldo en nube.
 - Respaldo en nube: si el OCR local no obtiene un identificador claro, la extensión envía la foto reducida a api.ocr.space (ocr/scan.js). El simulador carga el mismo ocr/scan.js, así que también puede usar ese respaldo (se comprobó al probar la foto ont-huawei-hg8145x6-13). Usa solo las fotos de muestra y evita fotos con datos de clientes.
 - Repetidores: ZTEY se completa como ZXHN H3601P; una serie que empieza por 4 se completa como K562E-10 solo si elegiste Repetidor.
 - Deco IPTV: el autocompletado incluye solo la serie y el modelo. Deco HFC conserva la serie, la UA y el modelo.
