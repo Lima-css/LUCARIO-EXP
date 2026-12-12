@@ -1,0 +1,25 @@
+# Sistema operativo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editores
+.vscode/
+.idea/
+*.swp
+
+# Dependencias y salidas de compilación (el proyecto no las usa hoy)
+node_modules/
+dist/
+build/
+
+# Paquetes y registros locales
+*.zip
+*.crx
+*.pem
+*.log
+
+# Credenciales y configuración local: nunca versionar
+.env
+.env.*
+.claude/settings.local.json
