@@ -255,20 +255,16 @@ function interpret(text,kind,type,ouiHfc){
   }
   if(wantMac)return null;
  }
- let serial=knownSerialIn(text),ua='';
- if(!serial){
-  if(t==='REPETIDOR')serial=normalizeSerial(extractRepeaterData(text).serial);
-  else if(t.startsWith('DECO')){const d=extractDecoData(text,t==='DECO HFC',false);serial=normalizeSerial(d.serial);ua=d.ua;}
-  else if(t==='ONT')serial=normalizeSerial(extractOntData(text,true).serial);
-  else{
-   serial=normalizeSerial(extractOntData(text,false).serial)||normalizeSerial(extractDecoData(text,false,false).serial)||normalizeSerial(extractRepeaterData(text).serial);
-  }
- }
- if(!/^[A-Z0-9]{8,24}$/.test(serial||''))return null;
- if(/^[0-9A-F]{12}$/.test(serial)&&!knownSerial(serial))return null;
- // ZTE… solo vale con un formato conocido (repetidor ZTEY/ZTE0, deco ZTEATV, ONT ZTEG+hex): una cadena ZTE libre es una lectura dudosa.
- if(serial.startsWith('ZTE')&&!knownSerial(serial))return null;
- if(!knownSerial(serial)&&((serial.match(/\d/g)||[]).length<5||serial.length<10))return null;
+ // Criterios de plantillas-extension: el extractor del tipo elegido decide (con lectura de respaldo si hay tipo);
+ // sin tipo se prueban ONT, deco y repetidor. No se añaden filtros de aceptación propios.
+ let serial='',ua='';
+ const bare=Boolean(t);
+ if(t==='REPETIDOR')serial=extractRepeaterData(text).serial;
+ else if(t.startsWith('DECO')){const d=extractDecoData(text,t==='DECO HFC',bare);serial=d.serial;ua=d.ua;}
+ else if(t==='ONT')serial=extractOntData(text,bare).serial;
+ else serial=extractOntData(text,false).serial||extractDecoData(text,false,false).serial||extractRepeaterData(text).serial;
+ serial=serial||knownSerialIn(text);
+ if(!serial)return null;
  const device=detectDeviceModel(text);
  return {ok:true,kind:'Serie',value:serial,...(/^\d{7,18}$/.test(ua.replace(/-/g,''))?{ua:ua.replace(/-/g,'')}:{}),...(device.model?device:{})};
 }
