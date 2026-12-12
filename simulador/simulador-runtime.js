@@ -12,7 +12,7 @@
   if(scanReady)return scanReady;
   scanReady=new Promise((resolve,reject)=>{
    const frame=document.createElement('iframe');
-   frame.hidden=true;frame.setAttribute('aria-hidden','true');frame.src='ocr/scan.html';scanFrame=frame;
+   frame.hidden=true;frame.setAttribute('aria-hidden','true');frame.src='../ocr/scan.html';scanFrame=frame;
    const timeout=setTimeout(()=>reject(new Error('OCR local')),6000);
    frame.addEventListener('load',()=>{clearTimeout(timeout);resolve(frame);},{once:true});
    document.body.append(frame);

@@ -30,7 +30,7 @@
   window.chrome = {
     runtime: {
       id: "lucario-sim-local",
-      getURL: function (p) { return p; },
+      getURL: function (p) { return '../' + p; },
       sendMessage: function (m, cb) {
         if (m?.action === 'lcSacLookup' || m?.action === 'lcScanChatPhoto') {
           const result = window.lucarioSimRuntime.request(m);
@@ -78,7 +78,7 @@
   }
   // 3) Plantillas del DOM real de Laraigo
   var IMG = ['BSP_Wa3a_Y0RsBFr3.jpg', 'BSP_LQLj_NcUsR4XE.jpg', 'BSP_ROsX_iNB5k5Bc.jpg', 'BSP_3OUP_Mhr8XBaA.jpg', 'BSP_ZKwE_lD35Sect.jpg'];
-  var FILES = './AMERICA MOVIL_files/';
+  var FILES = './fixtures/';
   var ROW_H = 82.584;
   var col = $('.jss104 > div'), scroller = $('.jss104');
   var sizer = $('div[style*="height: 82.584px"][style*="width: 100%"]');
