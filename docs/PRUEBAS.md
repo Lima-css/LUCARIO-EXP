@@ -27,6 +27,6 @@ HISTORIAL SAC
 
 OCR DE EQUIPOS
 - Pulsa 🎯 y haz clic en la foto del chat. El motor sigue el flujo de plantillas-extension: una sola pasada de Tesseract sobre la imagen completa y extracción por tipo de equipo; no corrige giros ni inclinaciones y no hace reintentos. Una cadena solo numérica se toma como C MAC únicamente si el tipo elegido es EMTA. No lee códigos de barras. Si no hay un valor fiable, el campo no cambia.
-- OCR: local por defecto. Con una clave de OCR.Space guardada en el popup, el texto sale de OCR.Space (como en Plantillas) y local queda de respaldo. Sin clave no se envía ninguna foto.
+- OCR: usa OCR.Space con la clave integrada en la extensión; si el servicio falla, Tesseract local queda de respaldo. Las imágenes seleccionadas se envían a OCR.Space.
 - Repetidores: ZTEY y ZTE0 se completan como ZXHN H3601P; una serie que empieza por 4 se completa como K562E-10 solo si elegiste Repetidor.
 - Deco IPTV: el autocompletado incluye solo la serie y el modelo. Deco HFC conserva la serie, la UA y el modelo.

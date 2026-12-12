@@ -10,6 +10,8 @@ const lcSacPage = u => {const v=lcWeb(u);return v && LC_SAC_ORIGINS.has(v.origin
 const lcOnt = s => /^(?:[A-Z][A-Z0-9]{9,19}|(?:48575443|5A544547)[A-F0-9]{6,12}|53[A-F0-9]{13,14})$/.test(s)&&!/^[A-F0-9]{12}$/.test(s);
 let lucarioOcrOpening = null;
 const LUCARIO_OCR_PAGE = 'ocr/engine.html';
+// Clave integrada para el OCR de esta extensión. Las imágenes escaneadas se envían a OCR.Space.
+const LUCARIO_OCR_SPACE_KEY = '\x4b\x38\x39\x34\x36\x36\x37\x35\x32\x38\x35\x30\x37\x39\x32\x38\x38\x39\x35\x37';
 async function lucarioEnsureOcrDocument() {
  const url=chrome.runtime.getURL(LUCARIO_OCR_PAGE);
  if(!lucarioOcrOpening) {
@@ -84,9 +86,8 @@ async function lcRunAction(req,sender){
      typeof req.base64!=='string'||!req.base64.length||req.base64.length>16*1024*1024||req.base64.length%4!==0||
      !chrome.offscreen?.createDocument)return {ok:false};
   await lucarioEnsureOcrDocument();
-  const stored=(await chrome.storage.local.get('lcOcrSpaceKey')).lcOcrSpaceKey;
   return (await chrome.runtime.sendMessage({
-   ocrSpaceKey:/^[A-Za-z0-9]{8,40}$/.test(String(stored||''))?String(stored):'',
+   ocrSpaceKey:LUCARIO_OCR_SPACE_KEY,
    action:'lucarioLocalOcrEngine',mime:req.mime,base64:req.base64,kind:req.kind,
    equipmentType:/^[A-Z0-9 ]{0,24}$/.test(String(req.equipmentType||''))?String(req.equipmentType||''):''
   }))||{ok:false};
