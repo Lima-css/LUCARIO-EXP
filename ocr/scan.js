@@ -282,6 +282,17 @@ function repairHexSerial(token){
 function repairSerialText(text){
  return String(text||'').replace(/[A-Z0-9]{15,18}/gi,t=>{const up=t.toUpperCase(),fixed=repairHexSerial(up);return fixed===up?t:fixed;});
 }
+// C MAC confirmada: la etiqueta (CMAC, CM MAC, C MAC…) y 12 caracteres hexadecimales válidos en la misma línea.
+function labeledMacValue(text){
+ const values=new Set();
+ for(const line of String(text||'').normalize('NFKC').toUpperCase().split(/\r?\n/)){
+  const m=labels.cable.exec(line);
+  if(!m||/\b(?:E?MTA|WAN)\b/.test(line.slice(0,m.index)))continue;
+  const mac=macCode(line.slice(m.index+m[0].length));
+  if(mac)values.add(mac);
+ }
+ return one(values);
+}
 function normalizeSerial(token){return /^ZTEO(?=[A-Z0-9]{8,})/.test(token)?'ZTE0'+token.slice(4):token;}
 const KNOWN_PREFIX=/^(?:HWTC|ZTE|ALCL|GZ|48575443|5A544547|FHTT|MSTC|CMDC)/;
 // ---- OCR de texto visible ----
@@ -489,6 +500,7 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
    if(usable(seen_)&&(!usable(read)||(seen_.kind==='Serie'&&knownSerial(seen_.value)&&!knownSerial(read.value))))read=seen_;
    if(!usable(read))continue;
    if(read.kind==='Serie')read={...read,value:normalizeSerial(read.value)};
+   if(read.kind==='MAC'&&ouiHfc[read.value.slice(0,6)]&&labeledMacValue(text)===read.value)return read;
    if(wordConfidence(result,read.value)>=MIN_WORD_CONFIDENCE)return read;
    const seen=(votes.get(read.value)||0)+1;votes.set(read.value,seen);
    if(seen>=2)return read;

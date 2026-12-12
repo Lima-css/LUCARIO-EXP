@@ -5878,10 +5878,10 @@ container.setAttribute('data-darkreader-ignore', '');
           if (job.ontOnly) job.input.form?.requestSubmit();
         }
         else showToast(job.ontOnly
-          ? 'No encontré una serie ONT válida (normalmente 16 caracteres). Recorta la etiqueta completa y procura que el texto quede derecho.'
+          ? 'No encontré una serie ONT válida (normalmente 16 caracteres). Recorta la zona de la etiqueta; no hace falta que el texto quede derecho, pero sí que se vea nítido.'
           : job.kind==='MAC'
-            ? 'No pude leer la C MAC. Recorta la línea de la C MAC con su etiqueta y procura que el texto quede derecho y nítido.'
-            : 'No pude leer una serie clara. Recorta la etiqueta completa y procura que el texto quede derecho.', 'warning');
+            ? 'No pude leer la C MAC. Recorta la línea de la C MAC con su etiqueta; no hace falta enderezarla, pero sí que se vea nítida.'
+            : 'No pude leer una serie clara. Recorta la zona de la etiqueta; no hace falta que el texto quede derecho, pero sí que se vea nítido.', 'warning');
       } catch { showToast('No se pudo leer ese recorte. Intenta seleccionarlo otra vez.', 'warning'); }
       finally { lcStopOcr(job); }
     }
