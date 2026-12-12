@@ -14,7 +14,7 @@ body {
 }
 .header {
   display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px;
-  background: linear-gradient(180deg, rgba(11,16,32,.55), rgba(11,16,32,.92)), url("assets/fondo.jpg") center 36% / cover no-repeat, var(--bg-2);
+  background: linear-gradient(180deg, rgba(11,16,32,.55), rgba(11,16,32,.92)), url("../../assets/fondo.jpg") center 36% / cover no-repeat, var(--bg-2);
   border-bottom: 1px solid var(--stroke);
 }
 .logo-area { display: flex; align-items: center; gap: 10px; min-width: 0; }

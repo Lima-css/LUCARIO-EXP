@@ -30,7 +30,7 @@
   window.chrome = {
     runtime: {
       id: "lucario-sim-local",
-      getURL: function (p) { return '../' + p; },
+      getURL: function (p) { return new URL('../' + p, location.href).href; },
       sendMessage: function (m, cb) {
         if (m?.action === 'lcSacLookup' || m?.action === 'lcScanChatPhoto') {
           const result = window.lucarioSimRuntime.request(m);
