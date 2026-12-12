@@ -4643,6 +4643,23 @@
     add.className = 'lc-auth-equipment-add';
     add.textContent = container.dataset.addLabel || (container.id.endsWith('remove') ? '+ Agregar retiro' : '+ Agregar instalación');
     container.append(rows, add);
+    // Presentación como en Plantillas: equipo principal con selector HFC/EMTA | FTTH/ONT y botones + Deco / + Repetidor.
+    // Las filas son las mismas de siempre (serie, UA, tipo, modelo), así que el guardado y la lectura no cambian.
+    const plantillas = container.dataset.layout === 'plantillas';
+    let addRowForType = null;
+    if (plantillas) {
+      container.classList.add('lc-eq-plantillas');
+      add.hidden = true;
+      const bar = document.createElement('div');
+      bar.className = 'lc-eq-addbar';
+      for (const [label, kind] of [['+ Deco','deco'],['+ Repetidor','repetidor']]) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'lc-eq-add'; b.textContent = label;
+        b.onclick = () => addRowForType(kind);
+        bar.append(b);
+      }
+      container.append(bar);
+    }
     function suggest(raw) {
       const id = authIdentifier(raw);
       const mac = id.replace(/[:.\s-]/g,'');
@@ -4671,6 +4688,24 @@
       const inlineSac=allowInlineSac?document.createElement('details'):null;
       if(inlineSac)inlineSac.className='lc-inline-sac';
       const inlineSacActions=inlineSac?lcInitInlineSac(inlineSac,serial):null;
+      const syncRole = () => {
+        if (!plantillas) return;
+        const first = rows.firstElementChild === row;
+        row.dataset.role = first ? 'main' : type.value === 'REPETIDOR' ? 'repetidor' : type.value.startsWith('DECO') ? 'deco' : 'main';
+        if (heading) heading.textContent = row.dataset.role === 'main' ? 'Equipo activado' : row.dataset.role === 'deco' ? 'Deco' : 'Repetidor';
+        for (const [b, value] of techButtons) b.setAttribute('aria-pressed', String(type.value === value));
+      };
+      let heading = null; const techButtons = [];
+      if (plantillas) {
+        heading = document.createElement('span'); heading.className = 'lc-eq-heading';
+        const tech = document.createElement('div'); tech.className = 'lc-eq-tech';
+        for (const [label, value] of [['HFC EMTA','EMTA'],['FTTH ONT','ONT']]) {
+          const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.setAttribute('aria-pressed','false');
+          b.onclick = () => { type.value = value; type.dispatchEvent(new Event('change', { bubbles: true })); };
+          techButtons.push([b, value]); tech.append(b);
+        }
+        row.append(heading, tech);
+      }
       function showDecoFields() {
         ua.hidden = type.value !== 'DECO HFC';
         serial.placeholder = type.value === 'DECO HFC' ? 'Serie del deco HFC' : 'Serie o MAC';
@@ -4708,6 +4743,7 @@
         else if (detected === type.value && hits.length === 1) model.value = hits[0];
         if (detected === type.value && hits.length > 1) model.options[0].text = 'Posibles: '+hits.join(' / ');
         inlineSacActions?.update(type);
+        syncRole();
       }
       serial.oninput = () => {
         if (/^\s*U\.?A\.?\s*[:=#]/i.test(serial.value) && authIdentifier(serial.value)) {
@@ -4734,6 +4770,14 @@
       return serial;
     }
     add.onclick = () => addRow().focus();
+    addRowForType = kind => {
+      const first = rows.firstElementChild?.children[2]?.value;
+      const input = addRow();
+      const select = input.closest('.lc-auth-equipment-row').children[2];
+      select.value = kind === 'repetidor' ? 'REPETIDOR' : first === 'EMTA' ? 'DECO HFC' : 'DECO IPTV';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      input.focus();
+    };
     for (const ev of ['keydown','keypress','keyup']) container.addEventListener(ev,e=>e.stopPropagation());
     return {
       reset() { rows.replaceChildren(); addRow(); },
@@ -6024,6 +6068,7 @@ container.setAttribute('data-darkreader-ignore', '');
           restore.append(add);optionalGroups.set(optional,{group,add});
         }
         const box=document.createElement('div');box.id='lc-tpl-gear-'+index+(/retirar/i.test(label)?'-remove':'');
+        if(['activacion','plan','reenvio'].includes(key)&&!/retirar/i.test(label))box.dataset.layout='plantillas';
         box.dataset.addLabel=/retirar/i.test(label)?'+ Agregar retiro':/instalar/i.test(label)?'+ Agregar instalación':'+ Agregar equipo';group.append(box);host.append(group);
         const list=authEquipmentList(box,catalog,true,true);list.reset();
         const rows=()=>[...box.querySelectorAll('.lc-auth-equipment-row')];
