@@ -4647,6 +4647,8 @@
     // Las filas son las mismas de siempre (serie, UA, tipo, modelo), así que el guardado y la lectura no cambian.
     const plantillas = container.dataset.layout === 'plantillas';
     let addRowForType = null;
+    // En la presentación de Plantillas una fila sin serie, UA ni modelo no cuenta: no sale en la plantilla ni se valida.
+    const blankRow = row => plantillas && ![...row.children].slice(0,4).some(el => String(el.value || '').trim() && el !== row.children[2]);
     if (plantillas) {
       container.classList.add('lc-eq-plantillas');
       add.hidden = true;
@@ -4784,6 +4786,7 @@
       read(silent = false) {
         const lines = [];
         for (const row of rows.children) {
+          if (blankRow(row)) continue;
           const [serial,ua,type,model] = row.children;
           const deco = type.value.startsWith('DECO');
           const idField = type.value === 'DECO HFC' ? ua : serial;
@@ -4804,7 +4807,7 @@
       },
       readPreview() {
         const currentRows=[...rows.children];
-        return currentRows.filter(row=>currentRows.length>1||[...row.children].some(el=>String(el.value||'').trim())).map(row=>{
+        return currentRows.filter(row=>!blankRow(row)&&(plantillas||currentRows.length>1||[...row.children].some(el=>String(el.value||'').trim()))).map(row=>{
           const [serial,ua,type,model]=row.children;
           const sn=authIdentifier(serial.value), uaValue=authIdentifier(ua.value), modelValue=model.value;
           const identifier=type.value==='EMTA'?formattedCableMac(sn)||sn:sn;
