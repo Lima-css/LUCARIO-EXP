@@ -5651,8 +5651,6 @@ container.setAttribute('data-darkreader-ignore', '');
     if (!job || job !== lcOcrJob) return;
     lcOcrJob = null;
     job.watch.abort();
-    job.root?.classList.remove('lc-ocr-selecting');
-    job.cropLayer?.remove();
     job.highlight?.classList.remove('lc-ocr-photo-highlight');
     job.button?.setAttribute('aria-pressed', 'false');
     clearInterval(job.ticketWatch);
@@ -5662,23 +5660,6 @@ container.setAttribute('data-darkreader-ignore', '');
     if (lcOcrJob !== job || job.ticket !== lcCurrentTicket() ||
         !job.input.isConnected || job.input.offsetParent === null || job.input.value !== job.startValue) return false;
     return lcCanEditFields(shyEnsureForm(job.ticket));
-  }
-
-  function lcOcrPhotoAt(event, root) {
-    if (!root?.isConnected || !root.contains(event.target)) return null;
-    const points = document.elementsFromPoint(event.clientX, event.clientY);
-    for (const img of points) {
-      if (img.tagName !== 'IMG' || !root.contains(img) || isElementInOurOverlay(img) ||
-          img.closest('.MuiAvatar-root, [class*="avatar" i]')) continue;
-      const rect = img.getBoundingClientRect();
-      if (rect.width < 45 || rect.height < 45) continue;
-      const src = img.currentSrc || img.src;
-      if (!src) continue;
-      try {
-        if (!/avatar|emoji|logo|profile|favicon|\.svg(?:[?#]|$)/i.test(new URL(src, location.href).pathname.slice(0, 250))) return img;
-      } catch { /* Ignorar recursos que no son fotos navegables. */ }
-    }
-    return null;
   }
 
   // Bytes originales de la foto (sin captura de pantalla). Devuelve null si no son accesibles.
@@ -5722,75 +5703,34 @@ container.setAttribute('data-darkreader-ignore', '');
     return null;
   }
 
-  async function lcOcrCropBlob(rect, signal) {
-    try {
-      if (signal.aborted || rect.x < 0 || rect.y < 0 || rect.x+rect.width > innerWidth || rect.y+rect.height > innerHeight ||
-          rect.width < 45 || rect.height < 45) return null;
-      if(chrome.runtime.id==='lucario-sim-local'){
-        const point={x:rect.x+rect.width/2,y:rect.y+rect.height/2};
-        const image=document.elementsFromPoint(point.x,point.y).find(el=>el.tagName==='IMG'&&!isElementInOurOverlay(el)&&
-          !el.closest('.MuiAvatar-root, [class*="avatar" i]')&&el.complete&&el.naturalWidth>0);
-        if(!image)return null;
-        const bounds=image.getBoundingClientRect();
-        const left=Math.max(rect.x,bounds.left),top=Math.max(rect.y,bounds.top),right=Math.min(rect.x+rect.width,bounds.right),bottom=Math.min(rect.y+rect.height,bounds.bottom);
-        if(right-left<35||bottom-top<35)return null;
-        const scaleX=image.naturalWidth/bounds.width,scaleY=image.naturalHeight/bounds.height;
-        const sx=Math.max(0,Math.floor((left-bounds.left)*scaleX)),sy=Math.max(0,Math.floor((top-bounds.top)*scaleY));
-        const sw=Math.min(image.naturalWidth-sx,Math.ceil((right-left)*scaleX)),sh=Math.min(image.naturalHeight-sy,Math.ceil((bottom-top)*scaleY));
-        const canvas=document.createElement('canvas');canvas.width=sw;canvas.height=sh;
-        canvas.getContext('2d').drawImage(image,sx,sy,sw,sh,0,0,sw,sh);
-        return await new Promise(resolve=>canvas.toBlob(blob=>resolve(blob?.size<=LC_OCR_MAX?blob:null),'image/jpeg',0.92));
-      }
-      const viewport = { width: innerWidth, height: innerHeight };
-      const result = await chrome.runtime.sendMessage({action:'lcCaptureVisibleOcr',rect,viewport});
-      if (signal.aborted || !result?.ok || typeof result.dataUrl !== 'string') return null;
-      const screenshot = await createImageBitmap(await (await fetch(result.dataUrl)).blob());
-      try {
-        const scaleX = screenshot.width / result.viewport.width;
-        const scaleY = screenshot.height / result.viewport.height;
-        const sx = Math.max(0, Math.floor(rect.x * scaleX));
-        const sy = Math.max(0, Math.floor(rect.y * scaleY));
-        const sw = Math.min(screenshot.width - sx, Math.ceil(rect.width * scaleX));
-        const sh = Math.min(screenshot.height - sy, Math.ceil(rect.height * scaleY));
-        if (sw < 45 || sh < 45) return null;
-        const canvas = document.createElement('canvas');
-        canvas.width = sw; canvas.height = sh;
-        canvas.getContext('2d').drawImage(screenshot, sx, sy, sw, sh, 0, 0, sw, sh);
-        return await new Promise(resolve => canvas.toBlob(blob => resolve(blob?.size <= LC_OCR_MAX ? blob : null), 'image/jpeg', 0.92));
-      } finally { screenshot.close?.(); }
-    } catch { return null; }
-  }
-
-  // Foto del chat bajo un punto de la pantalla (excluye avatares, logos, emojis y nuestro propio panel).
-  function lcOcrImageAtPoint(x, y) {
-    for (const img of document.elementsFromPoint(x, y)) {
-      if (img.tagName !== 'IMG' || isElementInOurOverlay(img) || img.closest('.MuiAvatar-root, [class*="avatar" i]')) continue;
-      const rect = img.getBoundingClientRect();
+  // Foto del chat que se carga en el recortador: la abierta en un visor si hay una; si no, la foto más visible
+  // del chat (la mayor área en pantalla; a igualdad, la más reciente). Excluye avatares, logos, emojis y nuestro panel.
+  function lcOcrChatImage(root) {
+    const usable = img => {
+      if (isElementInOurOverlay(img) || img.closest('.MuiAvatar-root, [class*="avatar" i]') || !img.complete ||
+          img.naturalWidth < 120 || img.naturalHeight < 120) return false;
       const src = img.currentSrc || img.src;
-      if (rect.width < 45 || rect.height < 45 || !src || !img.complete || !img.naturalWidth) continue;
-      try {
-        if (!/avatar|emoji|logo|profile|favicon|\.svg(?:[?#]|$)/i.test(new URL(src, location.href).pathname.slice(0, 250))) return img;
-      } catch { /* Ignorar recursos que no son fotos navegables. */ }
-    }
-    return null;
-  }
-
-  // Zona de la pantalla -> píxeles naturales de la foto (respeta object-fit: contain).
-  function lcOcrScreenToNatural(img, rect) {
-    const b = img.getBoundingClientRect();
-    const contain = getComputedStyle(img).objectFit === 'contain';
-    const k = contain ? Math.min(b.width / img.naturalWidth, b.height / img.naturalHeight) : 0;
-    const kx = contain ? k : b.width / img.naturalWidth, ky = contain ? k : b.height / img.naturalHeight;
-    const ox = b.left + (b.width - img.naturalWidth * kx) / 2, oy = b.top + (b.height - img.naturalHeight * ky) / 2;
-    const x0 = Math.max(0, (rect.x - ox) / kx), y0 = Math.max(0, (rect.y - oy) / ky);
-    const x1 = Math.min(img.naturalWidth, (rect.x + rect.width - ox) / kx), y1 = Math.min(img.naturalHeight, (rect.y + rect.height - oy) / ky);
-    return x1 - x0 >= 8 && y1 - y0 >= 8 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null;
+      try { return !!src && !/avatar|emoji|logo|profile|favicon|\.svg(?:[?#]|$)/i.test(new URL(src, location.href).pathname.slice(0, 250)); }
+      catch { return false; }
+    };
+    const visibleArea = img => {
+      const r = img.getBoundingClientRect();
+      const w = Math.min(r.right, innerWidth) - Math.max(r.left, 0), h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
+      return w > 0 && h > 0 ? w * h : 0;
+    };
+    const best = list => list.map((img, order) => ({ img, order, area: visibleArea(img) }))
+      .filter(x => x.area > 45 * 45).sort((a, b) => b.area - a.area || b.order - a.order)[0]?.img || null;
+    const viewer = best([...document.querySelectorAll('[role="dialog"] img, .MuiModal-root img, .MuiDialog-root img, [class*="lightbox" i] img, [class*="viewer" i] img')].filter(usable));
+    if (viewer) return viewer;
+    const scope = root?.isConnected ? root : document;
+    const inChat = [...scope.querySelectorAll('img')].filter(usable);
+    return best(inChat) || inChat[inChat.length - 1] || null;
   }
 
   // Recortador sobre la foto original (Cropper.js, MIT): zoom con la rueda, recuadro ajustable y
   // desplazamiento con el botón derecho, como en plantillas-extension (MIT, ver THIRD_PARTY_NOTICES.md).
   // Solo se usa la imagen para mostrarla; los píxeles se leen de los bytes originales, no de la pantalla.
-  function lcOcrCropperModal(img, initial, signal) {
+  function lcOcrCropperModal(sourceUrl, signal) {
     return new Promise(resolve => {
       if (typeof Cropper !== 'function') { resolve(null); return; }
       const modal = document.createElement('div');
@@ -5843,36 +5783,33 @@ container.setAttribute('data-darkreader-ignore', '');
       view.addEventListener('load', () => {
         cropper = new Cropper(view, {
           viewMode: 0, dragMode: 'crop', autoCropArea: 0.96, responsive: true, background: false, zoomOnWheel: true,
-          toggleDragModeOnDblclick: false, checkCrossOrigin: false, checkOrientation: false,
-          ready() { if (initial) cropper.setData(initial); }
+          toggleDragModeOnDblclick: false, checkCrossOrigin: false, checkOrientation: false
         });
       }, { once: true });
-      view.src = img.currentSrc || img.src;
+      view.src = sourceUrl;
     });
   }
 
-  // Recorte desde la foto original: bytes originales + recortador. Devuelve null si no hay acceso a la
-  // imagen original (entonces se usa la captura visible).
-  async function lcOcrCropOriginal(point, rect, signal) {
-    const img = lcOcrImageAtPoint(point.x, point.y);
-    if (!img) return null;
+  // Recorte desde la foto original: se leen los bytes originales (equivalente a ensureLocalDataUrl de
+  // plantillas-extension), se muestran en Cropper.js y el recorte sale de esos mismos píxeles, nunca de la pantalla.
+  // Devuelve {blob}, {cancelled:true} o null si la foto original no es accesible.
+  async function lcOcrCrop(img, signal) {
     const blob = await lcOcrOriginalBlob(img, signal);
     if (!blob || signal.aborted) return null;
     let bitmap;
-    try { bitmap = await createImageBitmap(blob); } catch { return null; }
+    const url = URL.createObjectURL(blob);
+    try { bitmap = await createImageBitmap(blob); } catch { URL.revokeObjectURL(url); return null; }
     try {
-      const initial = rect ? lcOcrScreenToNatural(img, rect) : null;
-      const crop = await lcOcrCropperModal(img, initial, signal);
+      const crop = await lcOcrCropperModal(url, signal);
       if (!crop) return { cancelled: true };
-      const kx = bitmap.width / img.naturalWidth, ky = bitmap.height / img.naturalHeight;
-      const sx = Math.max(0, Math.floor(crop.x * kx)), sy = Math.max(0, Math.floor(crop.y * ky));
-      const sw = Math.min(bitmap.width - sx, Math.ceil(crop.width * kx)), sh = Math.min(bitmap.height - sy, Math.ceil(crop.height * ky));
+      const sx = Math.max(0, Math.floor(crop.x)), sy = Math.max(0, Math.floor(crop.y));
+      const sw = Math.min(bitmap.width - sx, Math.ceil(crop.width)), sh = Math.min(bitmap.height - sy, Math.ceil(crop.height));
       if (sw < 8 || sh < 8) return null;
       const canvas = document.createElement('canvas'); canvas.width = sw; canvas.height = sh;
       canvas.getContext('2d').drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
-      const out = await new Promise(resolve => canvas.toBlob(b => resolve(b?.size <= LC_OCR_MAX ? b : null), 'image/jpeg', 0.95));
+      const out = await new Promise(resolve => canvas.toBlob(b => resolve(b?.size <= LC_OCR_MAX ? b : null), 'image/png'));
       return out ? { blob: out } : null;
-    } finally { bitmap.close?.(); }
+    } finally { bitmap.close?.(); URL.revokeObjectURL(url); }
   }
 
   async function lcOcrEncode(blob) {
@@ -5940,45 +5877,19 @@ container.setAttribute('data-darkreader-ignore', '');
       watch: new AbortController(), selecting: true };
     lcOcrJob = job;
     const { signal } = job.watch;
-    root?.classList.add('lc-ocr-selecting');
     button?.setAttribute('aria-pressed', 'true');
     if(chrome.runtime.id!=='lucario-sim-local')chrome.runtime.sendMessage({action:'lcWarmOcrEngine'}).catch(()=>{});
     job.ticketWatch = setInterval(() => { if (!lcOcrCurrent(job)) lcStopOcr(job); }, 350);
-    const layer=document.createElement('div');layer.className='lc-ocr-crop-overlay';layer.setAttribute('role','application');
-    const hint=document.createElement('div');hint.className='lc-ocr-crop-hint';
-    hint.textContent=(kind==='MAC'?'Haz clic en la foto (o arrastra sobre la C MAC) para recortar':kind==='Serie'?'Haz clic en la foto (o arrastra sobre la serie) para recortar':'Haz clic en la foto (o arrastra sobre la serie o la C MAC) para recortar')+' · Esc para cancelar';
-    const box=document.createElement('div');box.className='lc-ocr-crop-box';layer.append(hint,box);document.documentElement.append(layer);job.cropLayer=layer;
-    let start=null;
-    const drawCrop=(x,y)=>{
-      if(!start)return;
-      const left=Math.min(start.x,x),top=Math.min(start.y,y),width=Math.abs(x-start.x),height=Math.abs(y-start.y);
-      Object.assign(box.style,{left:left+'px',top:top+'px',width:width+'px',height:height+'px',display:'block'});
-    };
-    layer.addEventListener('pointerdown',event=>{
-      if(!job.selecting||event.button!==0)return;
-      event.preventDefault();start={x:event.clientX,y:event.clientY};layer.setPointerCapture(event.pointerId);drawCrop(start.x,start.y);
-    },{signal});
-    layer.addEventListener('pointermove',event=>{if(start)drawCrop(event.clientX,event.clientY);},{signal});
-    layer.addEventListener('pointerup',async event=>{
-      if(!start)return;
-      const dragged=Math.abs(event.clientX-start.x)>=8||Math.abs(event.clientY-start.y)>=8;
-      const rect={x:Math.min(start.x,event.clientX),y:Math.min(start.y,event.clientY),width:Math.abs(event.clientX-start.x),height:Math.abs(event.clientY-start.y)};start=null;
-      // Un clic abre la foto completa en el recortador; un arrastre la abre con ese recuadro ya marcado.
-      if(dragged&&(rect.width<45||rect.height<45)){showToast('El recorte es muy pequeño. Selecciona un área más grande.','warning');return;}
-      job.selecting=false;layer.remove();root?.classList.remove('lc-ocr-selecting');
-      const point=dragged?{x:rect.x+rect.width/2,y:rect.y+rect.height/2}:{x:event.clientX,y:event.clientY};
-      const original=await lcOcrCropOriginal(point,dragged?rect:null,signal);
-      if(original?.cancelled){lcStopOcr(job);return;}
-      if(original?.blob){await processPhoto(original.blob);return;}
-      if(!dragged){showToast('No pude abrir la foto original. Arrastra un recuadro sobre la etiqueta para usar la captura de pantalla.','warning');lcStopOcr(job);return;}
-      // Respaldo: la foto original no es accesible; se usa la captura de la zona visible.
-      await processPhoto(await lcOcrCropBlob(rect,signal));
-    },{signal});
-    window.addEventListener('keydown', event => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault(); event.stopImmediatePropagation();
-      lcStopOcr(job);
-    }, { capture: true, signal });
+    (async()=>{
+      try{
+        const img=lcOcrChatImage(root);
+        if(!img){showToast('No encontré una foto en el chat. Abre o desplaza hasta la foto de la etiqueta.','warning');lcStopOcr(job);return;}
+        const original=await lcOcrCrop(img,signal);
+        if(original?.cancelled){lcStopOcr(job);return;}
+        if(!original?.blob){showToast('No pude abrir la foto original del chat.','warning');lcStopOcr(job);return;}
+        await processPhoto(original.blob);
+      }catch{lcStopOcr(job);}
+    })();
     async function processPhoto(photo) {
       try {
         if (!photo || !lcOcrCurrent(job)) { if(!photo)showToast('No se pudo capturar el recorte. Inténtalo de nuevo.','warning');return; }
@@ -6001,8 +5912,6 @@ container.setAttribute('data-darkreader-ignore', '');
       } catch { showToast('No se pudo leer ese recorte. Intenta seleccionarlo otra vez.', 'warning'); }
       finally { lcStopOcr(job); }
     }
-    showToast(kind==='MAC'?'Haz clic en la foto y recorta la línea de la C MAC con su etiqueta; puedes ampliar con la rueda.'
-      :'Haz clic en la foto y recorta la serie y su etiqueta; puedes ampliar con la rueda.','info');
   }
 
   function lcPlanGroup(label) {

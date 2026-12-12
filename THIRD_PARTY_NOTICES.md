@@ -13,7 +13,8 @@ LUCARIO EXP incluye componentes de terceros en `ocr/` para leer etiquetas de equ
 | Componente | Archivos | Licencia y avisos |
 | --- | --- | --- |
 | Cropper.js v1.5.13 (Chen Fengyuan) | `cropper.min.js`, `cropper.min.css` | MIT: `LICENSE-CROPPER.txt` |
-| Flujo de recorte, zoom y desplazamiento adaptado de `plantillas-extension` (AnGeLJoHnLl), reutilizado con autorización de la persona responsable del proyecto | `src/content/content.js` (funciones `lcOcrCropperModal` y `lcOcrCropOriginal`) | MIT: `LICENSE-plantillas-extension.txt` |
+| Flujo de recorte, zoom y desplazamiento adaptado de `plantillas-extension` (AnGeLJoHnLl), reutilizado con autorización de la persona responsable del proyecto | `src/content/content.js` (funciones `lcOcrCropperModal` y `lcOcrCrop`) | MIT: `LICENSE-plantillas-extension.txt` |
+| Lectura OCR, preprocesado y extractores por tipo de equipo adaptados de `plantillas-extension` (AnGeLJoHnLl), reutilizados con autorización de la persona responsable del proyecto | `ocr/engine.js` | MIT: `assets/vendor/cropper/LICENSE-plantillas-extension.txt` |
 
 ## Contenido de prueba sin licencia verificada
 

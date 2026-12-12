@@ -68,7 +68,7 @@ docs/                guía de pruebas y notas de referencia
 
 ## 🔒 Privacidad y uso responsable
 
-- **Respaldo de OCR en nube.** El OCR se ejecuta primero en local. Si no obtiene un identificador claro, la extensión envía la foto reducida a `api.ocr.space`. El simulador carga el mismo `ocr/scan.js`, así que también puede hacerlo: usa solo las fotos de muestra.
+- **OCR local.** El escaneo se ejecuta en la propia extensión (Tesseract.js); la foto no sale del navegador y no hay servicios de OCR externos. No lee códigos de barras.
 - La extensión puede enviar mensajes y cerrar tickets. Úsala solo con autorización y verifica el ticket antes de confirmar acciones.
 - No incluyas datos de clientes ni credenciales en capturas, muestras o paquetes compartidos.
 

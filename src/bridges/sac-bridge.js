@@ -9,7 +9,7 @@ const lcLaraigo = sender => {
 const lcSacPage = u => {const v=lcWeb(u);return v && LC_SAC_ORIGINS.has(v.origin) && /^\/sac(?:\/|$)/i.test(v.pathname);};
 const lcOnt = s => /^(?:[A-Z][A-Z0-9]{9,19}|(?:48575443|5A544547)[A-F0-9]{6,12}|53[A-F0-9]{13,14})$/.test(s)&&!/^[A-F0-9]{12}$/.test(s);
 let lucarioOcrOpening = null;
-const LUCARIO_OCR_PAGE = 'ocr/scan.html';
+const LUCARIO_OCR_PAGE = 'ocr/engine.html';
 async function lucarioEnsureOcrDocument() {
  const url=chrome.runtime.getURL(LUCARIO_OCR_PAGE);
  if(!lucarioOcrOpening) {
@@ -29,17 +29,6 @@ async function lcRunAction(req,sender){
   if(!lcLaraigo(sender))return {ok:false};
   await lucarioEnsureOcrDocument();
   return (await chrome.runtime.sendMessage({action:'lucarioWarmOcrEngine'}))||{ok:false};
- }
- if(req.action==='lcCaptureVisibleOcr'){
-  const r=req.rect, viewport=req.viewport;
-  if(!lcLaraigo(sender)||!r||!viewport||
-     ![r.x,r.y,r.width,r.height,viewport.width,viewport.height].every(Number.isFinite)||
-     r.x<0||r.y<0||r.width<45||r.height<45||r.x+r.width>viewport.width||r.y+r.height>viewport.height||
-     viewport.width>10000||viewport.height>10000)return {ok:false};
-  return await new Promise(resolve=>chrome.tabs.captureVisibleTab(sender.tab.windowId,{format:'jpeg',quality:90},dataUrl=>{
-   if(chrome.runtime.lastError||typeof dataUrl!=='string'||dataUrl.length>20000000)resolve({ok:false});
-   else resolve({ok:true,dataUrl,viewport});
-  }));
  }
  if(req.action==='lcSacLookup'){
   const serial=String(req.serial||'').toUpperCase();
@@ -129,7 +118,7 @@ async function lcRunAction(req,sender){
  return {ok:false,status:'invalid'};
 }
 chrome.runtime.onMessage.addListener((req,sender,respond)=>{
- if(!['lcSacLookup','lcReadOcrPhoto','lcScanChatPhoto','lcCaptureVisibleOcr','lcWarmOcrEngine'].includes(req?.action))return false;
+ if(!['lcSacLookup','lcReadOcrPhoto','lcScanChatPhoto','lcWarmOcrEngine'].includes(req?.action))return false;
  if(sender.id!==chrome.runtime.id)return false;
  lcRunAction(req,sender).then(respond).catch(()=>respond({ok:false,status:'no_response'}));
  return true;

@@ -14,7 +14,6 @@
   "host_permissions": [
     "*://*.laraigo.com/*",
     "<all_urls>",
-    "https://api.ocr.space/*",
     "https://amx-peru.fs.ocs.oraclecloud.com/*"
   ],
   "background": {
@@ -87,6 +86,6 @@
   ],
   "version_name": "2.6.23 · OCR rápido y panel compacto",
   "content_security_policy": {
-    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; connect-src 'self' https://api.ocr.space"
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   }
 }
