@@ -4469,7 +4469,7 @@
 
   function authRepeaterModel(raw, type = '') {
     const id = authIdentifier(raw);
-    if (/^ZTEY[A-Z0-9-]{3,}$/.test(id)) return 'ZXHN H3601P';
+    if (/^ZTE[Y0][A-Z0-9-]{3,}$/.test(id)) return 'ZXHN H3601P';
     // Una serie Huawei también puede ser de una ONT: solo sugerir K562E-10 en un campo de repetidor.
     if (type === 'REPETIDOR' && /^(?:4[A-Z0-9]{6,22}|HWTC[A-Z0-9]{6,19})$/.test(id)) return 'K562E-10';
     return '';

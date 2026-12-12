@@ -8,7 +8,7 @@ const SERIAL_FORMATS=[
  /^(?:FHTT|MSTC|CMDC)[0-9A-Z]{6,14}$/,
  /^GZ\d{14}$/,
  /^ZTEATV\d{11}$/,
- /^ZTEY(?=[A-Z0-9]{8,14}$)(?=[A-Z0-9]*\d)[A-Z0-9]+$/
+ /^ZTE[Y0](?=[A-Z0-9]{8,14}$)(?=[A-Z0-9]*\d)[A-Z0-9]+$/
 ];
 const knownSerial=s=>SERIAL_FORMATS.some(re=>re.test(s));
 function macCode(input){
@@ -138,7 +138,7 @@ function addOcrText(pool,raw,pass,emtaHint=false) {
   const text=label ? line.slice(label[0].length).replace(/^\s*[:#= -]+\s*/,'') : line;
   const value=text.match(new RegExp('^('+serialBase+')(?![A-Z0-9-])'))?.[1]||'';
   // Los formatos conocidos tienen longitud exacta; no insertar un prefijo incompleto.
-  const allowGeneric=value&&/\d/.test(value)&&!macCode(value)&&!/^(?:HWTC|ZTEG|ALCL|ZTEATV|ZTEY|GZ|48575443|5A544547|53)/.test(value);
+  const allowGeneric=value&&/\d/.test(value)&&!macCode(value)&&!/^(?:HWTC|ZTEG|ALCL|ZTEATV|ZTEY|ZTE0|GZ|48575443|5A544547|53)/.test(value);
   if(label&&allowGeneric&&!(labels.skip.test(lines[i-1]||'')&&!labels.specific.test(line))){addRead(pool.serial,value,3,pass);if(device.model)pool.models.set(value,device);}
   const ztey=text.match(/^(ZTEY(?:[ \t]?[A-Z0-9]){8,14})(?![A-Z0-9])/)?.[1]?.replace(/[ \t]/g,'');
   const known=knownSerial(value)?value
@@ -237,6 +237,35 @@ async function scanWithOcrSpace(pool,image,kind,emtaHint=false){
   return result?{...result,engine:'OCR.Space'}:null;
  }catch{return null;}
 }
+// Lee el texto visible del recorte sin exigir etiqueta. El tipo de equipo elegido en la interfaz decide
+// qué cadenas ambiguas (solo números o hexadecimal) pueden aceptarse; sin ese contexto no se adivinan.
+function visibleValue(raw,kind,ouiHfc={}){
+ const lines=String(raw||'').normalize('NFKC').toUpperCase().split(/\r?\n/).map(l=>l.trim()).filter(l=>l&&!labels.skip.test(l));
+ const device=detectDeviceModel(lines.join('\n'));
+ if(kind==='MAC'){
+  const macs=new Set();
+  for(const line of lines){
+   if(/\b(?:E?MTA|WAN)\s*MAC\b/.test(line))continue;
+   for(const token of line.match(/(?<![A-Z0-9])[A-Z0-9](?:[\s:._-]*[A-Z0-9]){11}(?![A-Z0-9])/g)||[]){const mac=macCode(token);if(mac)macs.add(mac);}
+  }
+  const mac=one(macs);
+  if(!mac)return null;
+  const model=ouiHfc[mac.slice(0,6)];
+  return {ok:true,kind:'MAC',value:mac,...(model?{model,equipmentType:'EMTA'}:{})};
+ }
+ if(kind!=='Serie'&&kind!=='equipo')return null;
+ // La serie puede salir partida por espacios ("ZTE0H8TT 2408594"): se prueba también la línea compacta.
+ const tokens=new Set();
+ for(const line of lines)for(const text of new Set([line,line.replace(/\s+/g,'')]))for(const token of text.match(/[A-Z0-9]{8,24}/g)||[])tokens.add(normalizeSerial(token));
+ const known=one(new Set([...tokens].filter(knownSerial)));
+ // Con un tipo de equipo elegido se acepta una única cadena alfanumérica sin prefijo conocido incompleto;
+ // una cadena solo numérica o un MAC nunca se toman como serie.
+ const generic=kind==='Serie'?one(new Set([...tokens].filter(t=>t.length>=10&&/\d/.test(t)&&/[A-Z]/.test(t)&&!/^[A-F0-9]{12}$/.test(t)&&!KNOWN_PREFIX.test(t)))):'';
+ const value=known||generic;
+ return value?{ok:true,kind:'Serie',value,...(device.model?device:{})}:null;
+}
+function normalizeSerial(token){return /^ZTEO(?=[A-Z0-9]{8,})/.test(token)?'ZTE0'+token.slice(4):token;}
+const KNOWN_PREFIX=/^(?:HWTC|ZTE|ALCL|GZ|48575443|5A544547|FHTT|MSTC|CMDC)/;
 // ---- OCR de texto visible ----
 // Las franjas de barras se borran como imagen antes del OCR porque confunden la segmentación por líneas.
 // Nunca se decodifican: el valor sale siempre de los caracteres impresos.
@@ -304,7 +333,7 @@ function localThreshold(gray,W,H){
  }
  return out;
 }
-function finishCanvas(canvas,{contrast=false,local=false}={}){
+function finishCanvas(canvas,{contrast=false,local=false,bars=true}={}){
  const ctx=canvas.getContext('2d',{willReadFrequently:true});
  const W=canvas.width,H=canvas.height,pixels=ctx.getImageData(0,0,W,H),a=pixels.data;
  const gray=new Uint8Array(W*H),hist=new Uint32Array(256);
@@ -318,15 +347,15 @@ function finishCanvas(canvas,{contrast=false,local=false}={}){
    for(let j=0;j<gray.length;j++){const v=Math.min(255,Math.max(0,(gray[j]-lo)*k));gray[j]=v;hist[v|0]++;}
   }
  }
- eraseBarBands(gray,W,H,hist);
+ if(bars)eraseBarBands(gray,W,H,hist);
  const final=local?localThreshold(gray,W,H):gray;
  for(let i=0,j=0;i<a.length;i+=4,j++)a[i]=a[i+1]=a[i+2]=final[j];
  ctx.putImageData(pixels,0,0);
  return canvas;
 }
-function textCanvas(image,{angle=0,max=1000,contrast=false,local=false}={}){
- const scale=Math.min(2,max/Math.max(image.width,image.height));
- const canvas=finishCanvas(renderRotated(image,angle,scale),{contrast,local});
+function textCanvas(image,{angle=0,max=1000,contrast=false,local=false,bars=true,zoom=2}={}){
+ const scale=Math.min(zoom,max/Math.max(image.width,image.height));
+ const canvas=finishCanvas(renderRotated(image,angle,scale),{contrast,local,bars});
  canvas.lcScale=scale;canvas.lcAngle=angle;
  return canvas;
 }
@@ -339,10 +368,16 @@ async function recognizeText(worker,canvas,psm){
 // Un valor se muestra si su palabra tiene confianza suficiente o si dos pasadas distintas coinciden;
 // un valor dudoso de una sola pasada no se devuelve. Se lee solo texto: no hay lectura de códigos de barras.
 const SCAN_STAGES=[
+ {angle:0,max:1000,bars:false},
+ {angle:0,max:1400,bars:false,contrast:true,zoom:3},
  {angle:0,max:1000},
  {angle:0,max:1000,local:true},
- {angle:0,max:1300,contrast:true,minConfidence:35},
  {angle:180,max:800},{angle:90,max:800},{angle:-90,max:800}
+];
+const TALL_STAGES=[
+ {angle:-90,max:1000,bars:false},{angle:90,max:1000,bars:false},
+ {angle:-90,max:1400,bars:false,contrast:true,zoom:3},{angle:90,max:1400,bars:false,contrast:true,zoom:3},
+ {angle:-90,max:1000},{angle:90,max:1000}
 ];
 const ROTATE_BELOW_CONFIDENCE=45;
 // Tiempo máximo de pasadas locales antes de pasar al respaldo (ms).
@@ -350,7 +385,7 @@ const LOCAL_BUDGET_MS=1800;
 // Umbral empírico (confianza 0-100 de Tesseract para la palabra del valor).
 const MIN_WORD_CONFIDENCE=80;
 function wordConfidence(data,value){
- const norm=t=>String(t||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+ const norm=t=>String(t||'').toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/O/g,'0');
  const target=norm(value),parts=(data.words||[]).filter(w=>{const t=norm(w.text);return t.length>=3&&target.includes(t);});
  return parts.length?Math.min(...parts.map(w=>w.confidence)):0;
 }
@@ -377,20 +412,26 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
    :emtaHint?r.kind==='MAC'
    :r.kind==='Serie'&&knownSerial(r.value)||r.kind==='MAC');
   // Un recorte de una sola línea se lee como línea (PSM 7); uno de varias líneas, como bloque (PSM 6).
-  const psm=image.width/image.height>=6?7:6;
+  // Un recorte alto suele tener el texto girado: probar primero los giros de 90°.
+  const tall=image.height>=image.width*1.6;
+  const stages=tall?TALL_STAGES:SCAN_STAGES;
   const votes=new Map(),started=performance.now();
   let confidence=0;
-  for(const [index,st] of SCAN_STAGES.entries()){
+  for(const [index,st] of stages.entries()){
    if(index>0&&performance.now()-started>LOCAL_BUDGET_MS)break;
    // Girar solo si el texto en posición normal no se entiende; el realce solo si hay texto legible.
-   if(st.angle!==0&&confidence>=ROTATE_BELOW_CONFIDENCE)continue;
+   if(st.angle!==0&&!tall&&confidence>=ROTATE_BELOW_CONFIDENCE)continue;
    if(st.minConfidence&&confidence<st.minConfidence)continue;
-   const result=await recognizeText(worker,textCanvas(image,st),psm);
-   if(index===0)confidence=result.confidence||0;
+   const canvas=textCanvas(image,st);
+   const result=await recognizeText(worker,canvas,canvas.width/canvas.height>=6?7:6);
+   confidence=Math.max(confidence,result.confidence||0);
    const pool=scanCandidates(ouiHfc);
    addOcrText(pool,result.text,'text'+index,emtaHint);
-   const read=chooseLabel(pool,kind,true,emtaHint);
+   let read=chooseLabel(pool,kind,true,emtaHint);
+   const seen_=visibleValue(result.text,kind,ouiHfc);
+   if(usable(seen_)&&(!usable(read)||(seen_.kind==='Serie'&&knownSerial(seen_.value)&&!knownSerial(read.value))))read=seen_;
    if(!usable(read))continue;
+   if(read.kind==='Serie')read={...read,value:normalizeSerial(read.value)};
    if(wordConfidence(result,read.value)>=MIN_WORD_CONFIDENCE)return read;
    const seen=(votes.get(read.value)||0)+1;votes.set(read.value,seen);
    if(seen>=2)return read;

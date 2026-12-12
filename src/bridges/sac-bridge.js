@@ -96,7 +96,8 @@ async function lcRunAction(req,sender){
      !chrome.offscreen?.createDocument)return {ok:false};
   await lucarioEnsureOcrDocument();
   return (await chrome.runtime.sendMessage({
-   action:'lucarioLocalOcrEngine',mime:req.mime,base64:req.base64,kind:req.kind
+   action:'lucarioLocalOcrEngine',mime:req.mime,base64:req.base64,kind:req.kind,
+   equipmentType:/^[A-Z0-9 ]{0,24}$/.test(String(req.equipmentType||''))?String(req.equipmentType||''):''
   }))||{ok:false};
  }
  if(req.action==='lcReadOcrPhoto'){
