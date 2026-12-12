@@ -323,14 +323,30 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
   const stages=(tall?[[90,'auto','zip'],[270,'auto','zip'],[0,'auto','zip'],[0,'auto','nobars'],[0,'auto','nobars-stretch'],[0,'sparse','zip'],[90,'auto','stretch'],[270,'auto','stretch'],[180,'auto','zip'],[90,'sparse','zip'],[270,'sparse','zip']]
    :[[0,'auto','zip'],[0,'auto','nobars'],[0,'auto','nobars-stretch'],[0,'sparse','zip'],[0,'auto','stretch'],[90,'auto','zip'],[270,'auto','zip'],[180,'auto','zip'],[0,'sparse','stretch'],[90,'sparse','zip'],[270,'sparse','zip']])
    .concat([[-12,'sparse','zip'],[12,'sparse','zip'],[-12,'auto','stretch'],[12,'auto','stretch'],[-25,'sparse','zip'],[25,'sparse','zip']]);
+  const big=Math.max(bitmap.width,bitmap.height)>=900&&Math.min(bitmap.width,bitmap.height)>=500;
+  if(big)stages.splice(1,0,[0,'tiles','zip'],[90,'tiles','zip'],[270,'tiles','zip']);
   const started=performance.now(),votes=new Map();let first=null;
   for(let i=0;i<stages.length;i++){
    if(i>0&&performance.now()-started>TIME_BUDGET_MS)break;
    const [angle,mode,prep]=stages[i];
    const base=angle?rotated(bitmap,angle):bitmap;
-   const canvas=prep==='stretch'?stretchCanvas(base):prep==='nobars'?eraseBarRows(preprocessCanvas(base)):prep==='nobars-stretch'?eraseBarRows(stretchCanvas(base)):preprocessCanvas(base);
-   const psm=mode==='sparse'?11:canvas.width/canvas.height>=5?7:6;
-   const text=await recognize(canvas,psm);
+   let text;
+   const psm=mode==='sparse'?11:6;
+   if(mode==='tiles'){
+    // Fotos completas: se lee por franjas a resolución original (la etiqueta ocupa una parte pequeña).
+    const n=Math.max(2,Math.min(5,Math.round(base.height/350))),h=Math.ceil(base.height/n*1.3),parts=[];
+    for(let t=0;t<n;t++){
+     if(t>0&&performance.now()-started>TIME_BUDGET_MS)break;
+     const y=Math.min(base.height-h,Math.round(t*(base.height-h)/Math.max(1,n-1)));
+     const band=document.createElement('canvas');band.width=base.width;band.height=Math.min(h,base.height);
+     band.getContext('2d').drawImage(base,0,Math.max(0,y),base.width,band.height,0,0,band.width,band.height);
+     parts.push(await recognize(preprocessCanvas(band),6));
+    }
+    text=parts.join('\n');
+   }else{
+    const canvas=prep==='stretch'?stretchCanvas(base):prep==='nobars'?eraseBarRows(preprocessCanvas(base)):prep==='nobars-stretch'?eraseBarRows(stretchCanvas(base)):preprocessCanvas(base);
+    text=await recognize(canvas,canvas.width/canvas.height>=5&&mode!=='sparse'?7:psm);
+   }
    const result=interpret(text,kind,equipmentType,ouiHfc);
    if(!result)continue;
    // Una C MAC con etiqueta y OUI conocido se acepta de inmediato. Cualquier otra lectura se confirma con una
@@ -340,8 +356,9 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
    votes.set(key,(votes.get(key)||0)+1);first=first||result;
    if(votes.get(key)>=2)return result;
    const alt=prep==='stretch'?'zip':prep==='zip'?'stretch':prep==='nobars'?'nobars-stretch':'nobars';
+   if(mode==='tiles')return result;
    const base2=base,canvas2=alt==='stretch'?stretchCanvas(base2):alt==='nobars'?eraseBarRows(preprocessCanvas(base2)):alt==='nobars-stretch'?eraseBarRows(stretchCanvas(base2)):preprocessCanvas(base2);
-   const again=interpret(await recognize(canvas2,psm),kind,equipmentType,ouiHfc);
+   const again=interpret(await recognize(canvas2,canvas2.width/canvas2.height>=5&&mode!=='sparse'?7:psm),kind,equipmentType,ouiHfc);
    if(again){
     const key2=again.kind+again.value;votes.set(key2,(votes.get(key2)||0)+1);
     if(votes.get(key2)>=2){delete again.confirmed;return again;}

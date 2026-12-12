@@ -9,7 +9,7 @@ LUCARIO-EXP · Guía de pruebas para Edge
 Para probar en un ticket ficticio:
 - Autocompletado → Aplicar campos a la plantilla: coloca la línea del equipo inmediatamente bajo su encabezado, sin líneas vacías. No envía por sí solo.
 - Solo plantilla mantiene los espacios originales para editar a mano.
-- Escanear equipo (🎯): carga directamente la foto original del chat en el recortador (Cropper.js) con zoom (rueda), recuadro ajustable y desplazamiento (botón derecho); Enter escanea y Esc cancela. El OCR usa los píxeles originales del recorte, nunca una captura de pantalla.
+- Escanear equipo (🎯): el cursor permite hacer clic directamente en una imagen del chat (se resalta al pasar); al elegirla se analiza la imagen completa y se rellena el campo. Esc cancela. No se elige ninguna imagen automáticamente ni se abre un recortador.
 - Para el simulador con OCR, inicia desde la carpeta raíz del repositorio (la que contiene manifest.json): py -m http.server 8765 --bind 127.0.0.1
   Luego abre http://127.0.0.1:8765/simulador/simulador.html. Usa datos ficticios.
 - No hagas pruebas de envío ni de cierre en un ticket real.
@@ -26,7 +26,7 @@ HISTORIAL SAC
 - El simulador utiliza exclusivamente casos ficticios: prueba con ZTEG12345678.
 
 OCR DE EQUIPOS
-- Pulsa 🎯: se abre la foto del chat (la del visor si hay uno abierto; si no, la más visible). Recorta la línea de la serie o de la C MAC; no hace falta enderezarla ni quitar los códigos de barras cercanos. El motor prueba giros de 90°, 180° y 270° e inclinaciones si el texto no se lee derecho. Una cadena solo numérica se toma como C MAC únicamente si el tipo elegido es EMTA. No lee códigos de barras. Si no hay un valor fiable, el campo no cambia.
+- Pulsa 🎯 y haz clic en la foto del chat. El motor prueba giros de 90°, 180° y 270° e inclinaciones si el texto no se lee derecho. Una cadena solo numérica se toma como C MAC únicamente si el tipo elegido es EMTA. No lee códigos de barras. Si no hay un valor fiable, el campo no cambia.
 - Todo el OCR es local (ocr/engine.js, adaptado de plantillas-extension); no hay respaldo en nube.
 - Repetidores: ZTEY y ZTE0 se completan como ZXHN H3601P; una serie que empieza por 4 se completa como K562E-10 solo si elegiste Repetidor.
 - Deco IPTV: el autocompletado incluye solo la serie y el modelo. Deco HFC conserva la serie, la UA y el modelo.

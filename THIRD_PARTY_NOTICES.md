@@ -8,13 +8,11 @@ LUCARIO EXP incluye componentes de terceros en `ocr/` para leer etiquetas de equ
 | Tesseract core (WASM) | `tesseract-core-simd.wasm.js` | Apache-2.0: `LICENSE-CORE.txt` |
 | Modelos de idioma tessdata_fast (inglés y español) | `eng.traineddata.gz`, `spa.traineddata.gz` | Apache-2.0: `NOTICE-ENG.txt`, `NOTICE-SPA.txt` |
 
-## Recortador de fotos (`assets/vendor/cropper/`)
+## Código reutilizado de `plantillas-extension` (`assets/vendor/plantillas-extension/`)
 
 | Componente | Archivos | Licencia y avisos |
 | --- | --- | --- |
-| Cropper.js v1.5.13 (Chen Fengyuan) | `cropper.min.js`, `cropper.min.css` | MIT: `LICENSE-CROPPER.txt` |
-| Flujo de recorte, zoom y desplazamiento adaptado de `plantillas-extension` (AnGeLJoHnLl), reutilizado con autorización de la persona responsable del proyecto | `src/content/content.js` (funciones `lcOcrCropperModal` y `lcOcrCrop`) | MIT: `LICENSE-plantillas-extension.txt` |
-| Lectura OCR, preprocesado y extractores por tipo de equipo adaptados de `plantillas-extension` (AnGeLJoHnLl), reutilizados con autorización de la persona responsable del proyecto | `ocr/engine.js` | MIT: `assets/vendor/cropper/LICENSE-plantillas-extension.txt` |
+| Lectura OCR, preprocesado, extractores por tipo de equipo y selector de imagen, adaptados de `plantillas-extension` (AnGeLJoHnLl), reutilizados con autorización de la persona responsable del proyecto | `ocr/engine.js`, `src/content/content.js` (selector `lcOcrImageFromEvent`) | MIT: `assets/vendor/plantillas-extension/LICENSE-plantillas-extension.txt` |
 
 ## Contenido de prueba sin licencia verificada
 
