@@ -468,7 +468,7 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
   const target=targetFor(kind,t);
   // kind MAC sin tipo: se trata como EMTA (la C MAC solo existe en EMTA).
   if(kind==='MAC'&&target.kind==='auto'){target.kind='main';CURRENT_TECH='hfc';}
-  const result=toLucario(resolveTargetedExtraction(target,rawText,false),rawText);
+  const result=toLucario(resolveTargetedExtraction(target,rawText,true),rawText);
   return done(result||{ok:false,rawText});
  }catch{return {ok:false};}
  finally{bitmap?.close?.();busy=false;}
