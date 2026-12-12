@@ -373,7 +373,7 @@ function estimateTilt(canvas){
  for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(data[(y*w+x)*4]<mean*.8)dark.push(x,y);
  if(dark.length<40)return 0;
  let best=0,bestScore=-1;
- for(let deg=-10;deg<=10;deg+=2){
+ for(let deg=-18;deg<=18;deg+=2){
   const t=deg*Math.PI/180,sin=Math.sin(t),cos=Math.cos(t),rows=new Float32Array(h*2);
   for(let i=0;i<dark.length;i+=2){const y=Math.round((dark[i+1]-h/2)*cos-(dark[i]-w/2)*sin+h);if(y>=0&&y<rows.length)rows[y]++;}
   let score=0;for(let y=1;y<rows.length;y++)score+=(rows[y]-rows[y-1])**2;
@@ -429,27 +429,32 @@ async function recognizeText(worker,canvas,psm){
 // Flujo de lectura: una pasada rápida y, si hace falta, pasadas distintas hasta lograr un valor fiable.
 // Un valor se muestra si su palabra tiene confianza suficiente o si dos pasadas distintas coinciden;
 // un valor dudoso de una sola pasada no se devuelve. Se lee solo texto: no hay lectura de códigos de barras.
-// Primero las pasadas baratas; las variantes costosas (realce, enfoque, corrección de inclinación y giros)
-// solo se usan si ninguna pasada anterior dio una serie o C MAC válida, sea cual sea su confianza.
+// Primero las pasadas baratas; las variantes costosas (realce, enfoque, corrección de inclinación) solo se usan
+// si ninguna pasada anterior dio una serie o C MAC válida, sea cual sea su confianza. Los giros se prueban
+// antes que las variantes costosas. psm 11 (texto disperso) encuentra la línea aunque haya franjas de barras.
 const SCAN_STAGES=[
- {angle:0,max:1000,bars:false},
- {angle:0,max:1400,bars:false,contrast:true,zoom:3},
+ {angle:0,max:1000,bars:false,tilt:true},
+ {angle:0,max:1400,bars:false,contrast:true,zoom:3,tilt:true},
+ {angle:0,max:1200,bars:false,psm:11,tilt:true},
  {angle:0,max:1000},
- {angle:0,max:1000,local:true},
+ {angle:0,max:1000,local:true,tilt:true},
+ {angle:180,max:1000,bars:false,tilt:true},{angle:90,max:1000,bars:false,tilt:true},{angle:-90,max:1000,bars:false,tilt:true},
  {angle:0,max:1400,bars:false,contrast:true,sharp:true,tilt:true,zoom:3},
  {angle:0,max:1200,bars:false,local:true,sharp:true,tilt:true,zoom:3},
- {angle:180,max:1000,bars:false},{angle:90,max:1000,bars:false},{angle:-90,max:1000,bars:false},
+ {angle:180,max:1200,bars:false,psm:11,tilt:true},{angle:90,max:1200,bars:false,psm:11,tilt:true},{angle:-90,max:1200,bars:false,psm:11,tilt:true},
  {angle:180,max:1400,bars:false,contrast:true,sharp:true,tilt:true,zoom:3}
 ];
 const TALL_STAGES=[
- {angle:-90,max:1000,bars:false},{angle:90,max:1000,bars:false},
- {angle:-90,max:1400,bars:false,contrast:true,zoom:3},{angle:90,max:1400,bars:false,contrast:true,zoom:3},
+ {angle:-90,max:1000,bars:false,tilt:true},{angle:90,max:1000,bars:false,tilt:true},
+ {angle:-90,max:1400,bars:false,contrast:true,zoom:3,tilt:true},{angle:90,max:1400,bars:false,contrast:true,zoom:3,tilt:true},
+ {angle:-90,max:1200,bars:false,psm:11,tilt:true},{angle:90,max:1200,bars:false,psm:11,tilt:true},
  {angle:-90,max:1000},{angle:90,max:1000},
- {angle:-90,max:1400,bars:false,contrast:true,sharp:true,tilt:true,zoom:3},{angle:90,max:1400,bars:false,contrast:true,sharp:true,tilt:true,zoom:3},
- {angle:0,max:1000,bars:false},{angle:180,max:1000,bars:false}
+ {angle:0,max:1000,bars:false,tilt:true},{angle:180,max:1000,bars:false,tilt:true},
+ {angle:-90,max:1400,bars:false,contrast:true,sharp:true,tilt:true,zoom:3},{angle:90,max:1400,bars:false,contrast:true,sharp:true,tilt:true,zoom:3}
 ];
-// Tiempo máximo de pasadas locales antes de pasar al respaldo (ms).
-const LOCAL_BUDGET_MS=3500;
+// Tiempo máximo de pasadas locales (ms). Tesseract no se interrumpe mientras corre, así que antes de cada
+// pasada se comprueba que cabe (duración de la pasada más lenta vista hasta ahora).
+const LOCAL_BUDGET_MS=4500;
 // Umbral empírico (confianza 0-100 de Tesseract para la palabra del valor).
 const MIN_WORD_CONFIDENCE=80;
 function wordConfidence(data,value){
@@ -484,13 +489,15 @@ async function scanMessage({kind,mime,base64,equipmentType=''}){
   const tall=image.height>=image.width*1.6;
   const stages=tall?TALL_STAGES:SCAN_STAGES;
   const votes=new Map(),started=performance.now();
-  let confidence=0;
+  let confidence=0,slowest=0;
   for(const [index,st] of stages.entries()){
-   if(index>0&&performance.now()-started>LOCAL_BUDGET_MS)break;
+   if(index>0&&performance.now()-started+slowest>LOCAL_BUDGET_MS)break;
    // Girar solo si el texto en posición normal no se entiende; el realce solo si hay texto legible.
    if(st.minConfidence&&confidence<st.minConfidence)continue;
    const canvas=textCanvas(image,st);
-   const result=await recognizeText(worker,canvas,canvas.width/canvas.height>=6?7:6);
+   const t0=performance.now();
+   const result=await recognizeText(worker,canvas,st.psm||(canvas.width/canvas.height>=6?7:6));
+   slowest=Math.max(slowest,performance.now()-t0);
    confidence=Math.max(confidence,result.confidence||0);
    const pool=scanCandidates(ouiHfc);
    const text=repairSerialText(result.text);
