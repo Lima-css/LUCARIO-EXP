@@ -14,4 +14,4 @@ La carpeta `simulador/fixtures/` (antes `AMERICA MOVIL_files/`) contiene una pá
 
 ## Licencia del código propio
 
-Pendiente de definir. El código propio de LUCARIO EXP todavía no tiene licencia en el repositorio.
+El código original de LUCARIO EXP está sujeto a la licencia propietaria del archivo [`LICENSE`](LICENSE). Esa licencia no cubre componentes de terceros ni sustituye los términos de los archivos `LICENSE` y `NOTICE` que los acompañan; sus licencias y avisos siguen aplicando.

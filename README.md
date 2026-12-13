@@ -74,6 +74,4 @@ docs/                guía de pruebas y notas de referencia
 
 ## 📜 Créditos y licencias
 
-El OCR local usa [Tesseract.js](https://github.com/naptha/tesseract.js) y los modelos `tessdata_fast` (Apache-2.0) (Apache-2.0). Los textos de licencia están en [`ocr/`](ocr) y el resumen en [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
-
-La licencia del código propio de LUCARIO-EXP está pendiente de definir.
+El código original de LUCARIO-EXP tiene una licencia propietaria; consulta [`LICENSE`](LICENSE). Esta licencia no cubre componentes de terceros. Tesseract.js y los modelos `tessdata_fast` conservan sus licencias y avisos correspondientes, resumidos en [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) y disponibles en [`ocr/`](ocr).
