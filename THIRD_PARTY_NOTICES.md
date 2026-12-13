@@ -1,17 +1,17 @@
 # Avisos de terceros
 
-LUCARIO EXP incluye componentes de terceros en `ocr/` para leer etiquetas de equipos de forma local. Los textos de licencia y los avisos originales se conservan sin cambios junto a esos componentes. La librería ZXing-WASM (lector de códigos de barras) se retiró del proyecto junto con sus avisos, porque ya no se distribuye.
+LUCARIO EXP incluye componentes de terceros para el respaldo local del reconocimiento de etiquetas. Los avisos y licencias se agrupan en `licenses/third-party/` o permanecen junto al paquete que los requiere.
 
-| Componente | Archivos en `ocr/` | Licencia y avisos |
+| Componente | Archivos incluidos | Licencia y aviso |
 | --- | --- | --- |
-| Tesseract.js (cliente y worker) | `tesseract.min.js`, `worker.min.js` | Apache-2.0: `LICENSE-TESSERACT.txt`. Aviso del bundler (regenerator-runtime, MIT): `tesseract.min.js.LICENSE.txt` |
-| Tesseract core (WASM) | `tesseract-core-simd.wasm.js` | Apache-2.0: `LICENSE-CORE.txt` |
-| Modelos de idioma tessdata_fast (inglés y español) | `eng.traineddata.gz`, `spa.traineddata.gz` | Apache-2.0: `NOTICE-ENG.txt`, `NOTICE-SPA.txt` |
+| Tesseract.js (cliente y worker) | `ocr/vendor/tesseract/tesseract.min.js`, `ocr/vendor/tesseract/worker.min.js` | Apache-2.0: `licenses/third-party/tesseract/LICENSE-TESSERACT.txt`. Aviso MIT del bundler: `ocr/vendor/tesseract/tesseract.min.js.LICENSE.txt`. |
+| Tesseract core (WASM) | `ocr/vendor/tesseract/tesseract-core-simd.wasm.js` | Apache-2.0: `licenses/third-party/tesseract/LICENSE-CORE.txt`. |
+| Modelos `tessdata_fast` (inglés y español) | `ocr/models/eng.traineddata.gz`, `spa.traineddata.gz` | Apache-2.0: `licenses/third-party/tesseract/NOTICE-ENG.txt`, `NOTICE-SPA.txt`. |
 
-## Contenido de prueba sin licencia verificada
+## Datos de prueba
 
-La carpeta `simulador/fixtures/` (antes `AMERICA MOVIL_files/`) contiene una página guardada del navegador usada solo para el simulador local. Su origen y licencia no están documentados en el repositorio. No debe redistribuirse fuera del uso interno de pruebas hasta que se confirme.
+`simulador/fixtures/` contiene una página guardada para el simulador local. El origen y los términos de redistribución de esa captura no están confirmados; se conserva para pruebas internas.
 
-## Licencia del código propio
+## Código original de LUCARIO
 
-El código original de LUCARIO EXP está sujeto a la licencia propietaria del archivo [`LICENSE`](LICENSE). Esa licencia no cubre componentes de terceros ni sustituye los términos de los archivos `LICENSE` y `NOTICE` que los acompañan; sus licencias y avisos siguen aplicando.
+El código original cuyos derechos pertenecen a LUCARIO EXP está sujeto a la licencia propietaria de [`LICENSE`](LICENSE). Los archivos y materiales sujetos a licencias propias de terceros quedan excluidos y conservan sus términos originales.

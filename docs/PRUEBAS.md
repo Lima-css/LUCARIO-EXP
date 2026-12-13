@@ -1,32 +1,36 @@
-LUCARIO-EXP · Guía de pruebas para Edge
+# Guía de pruebas de LUCARIO-EXP
 
-(Texto conservado de LEEME-PRUEBAS.txt, escrito para la versión 2.6.16. La versión actual está en manifest.json. Solo se actualizó la ruta del simulador y se añadió la nota sobre el respaldo en nube.)
+Esta guía describe comprobaciones manuales en Edge o Chrome y el simulador local. Usa datos ficticios; no pruebes envíos ni cierres en tickets reales.
 
-1. Extrae el ZIP. Conserva la versión anterior, pero desactívala para que solo una extensión gestione el ticket.
-2. En edge://extensions, activa Modo de desarrollador si tu organización lo permite, selecciona Cargar descomprimida y abre la carpeta LUCARIO-EXP, que contiene manifest.json.
-3. Recarga Laraigo. Al entrar a Laraigo por primera vez, escribe tu nombre y cuenta E. En Códigos → Editar perfil de asesor podrás cambiarlos sin reinstalar.
+## Preparar la extensión
 
-Para probar en un ticket ficticio:
-- Autocompletado → Aplicar campos a la plantilla: coloca la línea del equipo inmediatamente bajo su encabezado, sin líneas vacías. No envía por sí solo.
-- Solo plantilla mantiene los espacios originales para editar a mano.
-- Escanear equipo (🎯): el cursor permite hacer clic directamente en una imagen del chat (se resalta al pasar); al elegirla se analiza la imagen completa y se rellena el campo. Esc cancela. No se elige ninguna imagen automáticamente ni se abre un recortador.
-- Para el simulador con OCR, inicia desde la carpeta raíz del repositorio (la que contiene manifest.json): py -m http.server 8765 --bind 127.0.0.1
-  Luego abre http://127.0.0.1:8765/simulador/simulador.html. Usa datos ficticios.
-- No hagas pruebas de envío ni de cierre en un ticket real.
+1. Carga la carpeta raíz, donde está `manifest.json`, desde `edge://extensions` o `chrome://extensions` con Modo de desarrollador activado.
+2. Recarga Laraigo y configura el perfil de asesor de prueba.
+3. Confirma que el popup puede activar y pausar LUCARIO para la pestaña.
 
-FOTOS DE EQUIPO EN EL SIMULADOR
-- Laboratorio → Simular al técnico → Fotos para escanear: 7 casos.
-- Pulsa una muestra para adjuntarla al ticket simulado. Después selecciónala dentro del chat con Escanear equipo.
-- La descripción de cada muestra indica qué dato se espera. Se han tapado credenciales y códigos QR; las fotos se conservan como casos de prueba locales.
-- Los casos de lado, con varios identificadores y con etiquetas distintas son pruebas de detección, no resultados garantizados.
+## Ejecutar el simulador
 
-HISTORIAL SAC
-- En la extensión basta con dejar la sesión autorizada de SAC abierta en otra pestaña o ventana del mismo perfil de Edge. No pegues un enlace. En SAC de la extensión escribe la SN de la ONT y pulsa Consultar.
-- Acción y Fecha. La columna Acción incluye el icono original de éxito o fallo a la izquierda del texto.
-- El simulador utiliza exclusivamente casos ficticios: prueba con ZTEG12345678.
+Desde la raíz del repositorio:
 
-OCR DE EQUIPOS
-- Pulsa 🎯 y haz clic en la foto del chat. El motor sigue el flujo de plantillas-extension: una sola pasada de Tesseract sobre la imagen completa y extracción por tipo de equipo; no corrige giros ni inclinaciones y no hace reintentos. Una cadena solo numérica se toma como C MAC únicamente si el tipo elegido es EMTA. No lee códigos de barras. Si no hay un valor fiable, el campo no cambia.
-- OCR: usa OCR.Space con la clave integrada en la extensión; si el servicio falla, Tesseract local queda de respaldo. Las imágenes seleccionadas se envían a OCR.Space.
-- Repetidores: ZTEY y ZTE0 se completan como ZXHN H3601P; una serie que empieza por 4 se completa como K562E-10 solo si elegiste Repetidor.
-- Deco IPTV: el autocompletado incluye solo la serie y el modelo. Deco HFC conserva la serie, la UA y el modelo.
+```bash
+# Windows
+py -m http.server 8765 --bind 127.0.0.1
+
+# Linux o macOS
+python3 -m http.server 8765 --bind 127.0.0.1
+```
+
+Abre <http://127.0.0.1:8765/simulador/simulador.html>. El simulador usa datos ficticios y Tesseract local; no envía las fotos de muestra a OCR.Space.
+
+## Casos sugeridos
+
+- **Plantillas:** comprueba que los campos se apliquen al bloque correcto y que la vista previa conserve el texto previsto.
+- **OCR:** pulsa 🎯, selecciona una foto del chat y revisa el valor antes de continuar. **Esc** cancela la selección. En la extensión instalada la imagen se intenta leer con OCR.Space y, si falla la red, con Tesseract local; el simulador usa solo OCR local.
+- **Etiquetas:** usa muestras de ONT, EMTA, deco y repetidor, incluidas las fotos giradas. La detección depende de la calidad y la orientación de la imagen.
+- **Historial SAC:** en la extensión, deja abierta una sesión SAC autorizada en el mismo perfil. El simulador usa filas ficticias.
+- **TOA:** usa los escenarios simulados disponibles; la extensión consulta una pestaña TOA abierta.
+- **Notificaciones y cierre:** valida los flujos en el simulador y confirma cualquier acción en la interfaz antes de usarla en un entorno autorizado.
+
+## Fotos de prueba
+
+Las muestras están en [`simulador/samples/`](../simulador/samples). El simulador muestra ocho casos de imagen identificados. Trátalos como material interno de pruebas; no añadas fotos con credenciales, códigos QR o datos identificables de clientes.

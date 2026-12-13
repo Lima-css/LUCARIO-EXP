@@ -1,77 +1,108 @@
 <div align="center">
-  <img src="assets/lucario_icono.png" alt="Icono de Lucario" width="120">
-
-  <h1>LUCARIO-EXP</h1>
-  <p><strong>Panel para Laraigo que reúne ticket, plantillas, cierre y lectura de etiquetas de equipos en un solo lugar.</strong></p>
-
+  <img src="assets/lucario_icono.png" alt="LUCARIO-EXP" width="112">
+  <h1>🐺 LUCARIO-EXP</h1>
+  <p><strong>Asistente de gestión de tickets para Laraigo</strong></p>
+  <p>Extensión para Edge y Chrome · Manifest V3 · Interfaz en español</p>
   <p>
-    <a href="#-funciones">Funciones</a> ·
-    <a href="#-instalación-en-edge">Instalación</a> ·
-    <a href="#-simulador">Simulador</a> ·
-    <a href="#-estructura">Estructura</a> ·
-    <a href="docs/PRUEBAS.md">Guía de pruebas</a>
+    <img src="https://img.shields.io/badge/Edge%20%7C%20Chrome-Manifest%20V3-2563eb?logo=microsoftedge&logoColor=white" alt="Edge y Chrome, Manifest V3">
+    <img src="https://img.shields.io/badge/licencia-propietaria-7c3aed" alt="Licencia propietaria">
   </p>
 </div>
 
 ---
 
-## ✨ Funciones
+## ✨ Funciones principales
 
-Extensión Manifest V3 para Edge y Chrome. La versión vigente está en [`manifest.json`](manifest.json).
+| Área | Qué incluye |
+| --- | --- |
+| 🎫 **Tickets** | Panel de atención, plantillas operativas, respuestas, seguimiento y cierre con confirmación. |
+| 🏷️ **Equipos** | Escaneo de una imagen seleccionada en el chat para extraer serie, MAC y modelo. |
+| 🔎 **Historial SAC** | Consulta una serie de ONT usando una sesión SAC abierta en otra pestaña del mismo perfil. |
+| 🛰️ **TOA** | Consulta información de instalación mediante una pestaña TOA abierta. |
+| 🔔 **Avisos** | Notificaciones de tickets y cierres. |
+| 🎛️ **Control** | Activa o pausa LUCARIO por pestaña desde el botón de la extensión. |
+| 🧪 **Simulador** | Entorno local para practicar flujos sin enviar ni cerrar tickets reales. |
 
-| Función | Qué hace | Código |
-| --- | --- | --- |
-| Panel de ticket | Respuestas operativas, plantillas, seguimiento y cierre (**Completado** / **Irrelevante**, **Cerrar ya** con confirmación, consulta adicional con plazo de 3 minutos) | [`src/content/`](src/content) |
-| Escanear equipo | Lee serie y MAC desde una foto del chat con OCR local de texto (Tesseract); no lee códigos de barras | [`ocr/`](ocr), [`src/bridges/sac-bridge.js`](src/bridges/sac-bridge.js) |
-| Historial SAC | Consulta por serie de ONT usando una sesión SAC abierta en otra pestaña | [`src/bridges/sac-bridge.js`](src/bridges/sac-bridge.js) |
-| Consulta TOA | Busca un SOT usando una pestaña TOA (Oracle) abierta | [`src/toa/`](src/toa), [`src/background/`](src/background) |
-| Notificaciones | Avisos de tickets nuevos y de cierres | [`src/background/`](src/background) |
-| Activar / desactivar | Control por pestaña desde la barra del navegador | [`src/popup/`](src/popup) |
+## 🚀 Instalación
 
-## 🚀 Instalación en Edge
+1. Descarga o clona el repositorio y conserva su estructura de carpetas.
+2. Abre `edge://extensions` o `chrome://extensions`.
+3. Activa **Modo de desarrollador** y selecciona **Cargar descomprimida**.
+4. Elige la carpeta raíz del proyecto: debe contener `manifest.json`.
+5. Abre Laraigo y completa el perfil de asesor cuando LUCARIO lo solicite.
 
-1. Descarga o clona el repositorio.
-2. Abre `edge://extensions` y activa **Modo de desarrollador** (si tu organización lo permite).
-3. Pulsa **Cargar descomprimida** y elige la carpeta raíz, la que contiene `manifest.json`.
-4. Recarga Laraigo. La primera vez pide nombre y cuenta de asesor; el perfil se guarda en el navegador.
+Si ya tienes otra versión de LUCARIO instalada, desactívala para evitar que dos extensiones atiendan el mismo ticket.
 
-En Chrome el procedimiento es el mismo desde `chrome://extensions`. Si hay otra versión de LUCARIO instalada, desactívala para que solo una gestione el ticket.
+## 📷 Escaneo de equipos
+
+1. Pulsa **🎯 Escanear** en el campo del equipo.
+2. Haz clic en la imagen del chat que contiene la etiqueta; **Esc** cancela la selección.
+3. Revisa el valor y el modelo detectados antes de continuar.
+
+En la extensión instalada, la imagen seleccionada se envía a `api.ocr.space` para el reconocimiento. Si el servicio no responde, LUCARIO usa Tesseract local como respaldo. No se leen códigos de barras.
+
+> **Privacidad de OCR:** las imágenes escaneadas con la extensión instalada salen del navegador cuando se usa OCR.Space. La clave está integrada en el paquete de la extensión; no es un secreto protegido y puede recuperarse de los archivos de la extensión.
 
 ## 🧪 Simulador
 
-El simulador reproduce una página guardada de Laraigo con datos ficticios y carga el `content.js` real. Desde la carpeta raíz:
+El simulador corre localmente y usa casos de ejemplo. Su OCR trabaja localmente con Tesseract; no envía las fotos del simulador a OCR.Space.
+
+Desde la raíz del repositorio, inicia un servidor local:
 
 ```bash
+# Windows
 py -m http.server 8765 --bind 127.0.0.1
+
+# Linux o macOS
+python3 -m http.server 8765 --bind 127.0.0.1
 ```
 
-Abre <http://127.0.0.1:8765/simulador/simulador.html>. En Linux o macOS usa `python3` en lugar de `py`. Las fotos de muestra para el OCR están en [`simulador/samples/`](simulador/samples). Más detalle en la [guía de pruebas](docs/PRUEBAS.md).
+Abre <http://127.0.0.1:8765/simulador/simulador.html>. Las muestras de equipos están en [`simulador/samples/`](simulador/samples). El simulador no debe usarse para enviar ni cerrar tickets reales.
 
-> No hagas pruebas de envío ni de cierre en tickets reales.
+## 🔐 Privacidad y permisos
 
-## 📁 Estructura
+- El perfil del asesor y preferencias de Laraigo se guardan en el almacenamiento local del sitio o de la extensión.
+- El OCR de la extensión instalada envía a OCR.Space la imagen elegida y la clave integrada en LUCARIO. Si falla la conexión, se intenta el motor local.
+- Las consultas SAC y TOA usan sesiones abiertas en el navegador. No pegues enlaces de sesión ni incluyas datos de clientes en capturas o muestras.
+- Revisa [`manifest.json`](manifest.json) para ver los permisos y dominios que solicita la extensión.
+- La carpeta `simulador/fixtures/` contiene una página guardada usada para pruebas. Su licencia de redistribución no está confirmada; mantenla para pruebas internas.
 
+## 🗂️ Estructura del proyecto
+
+```text
+.
+├── assets/                  Imágenes e iconos de LUCARIO
+├── data/                    Catálogo de equipos
+├── docs/                    Guías y referencias
+├── licenses/third-party/    Licencias y avisos de componentes externos
+├── ocr/
+│   ├── engine.html          Página OCR fuera de pantalla
+│   ├── engine.js            Flujo OCR y extracción
+│   ├── models/              Modelos de idioma
+│   └── vendor/tesseract/    Tesseract.js, worker y core WASM
+├── simulador/
+│   ├── fixtures/            Página guardada para el simulador
+│   └── samples/             Fotos de ejemplo
+├── src/
+│   ├── background/          Service worker
+│   ├── bridges/             Integración con Laraigo, SAC y OCR
+│   ├── content/             Panel e interfaz de Laraigo
+│   ├── popup/               Ventana de control
+│   └── toa/                 Integración de TOA
+├── LICENSE                 Licencia del código original de LUCARIO
+├── THIRD_PARTY_NOTICES.md  Resumen de avisos externos
+└── manifest.json           Punto de entrada de la extensión
 ```
-manifest.json        configuración de la extensión (se carga desde la raíz)
-src/
-  background/        service worker: notificaciones y consultas TOA / SAC
-  content/           panel y lógica de tickets en Laraigo (content.js, styles.css)
-  bridges/           page-bridge.js (página) y sac-bridge.js (SAC y OCR)
-  toa/               captura y consulta en TOA
-  popup/             popup de la barra del navegador
-assets/              imágenes del panel; assets/icons/ con los iconos de la extensión
-data/                catálogo de equipos de referencia (lo lee el OCR)
-ocr/                 OCR local y componentes de terceros con sus licencias
-simulador/           simulador, fotos de muestra (samples/) y página guardada (fixtures/)
-docs/                guía de pruebas y notas de referencia
-```
 
-## 🔒 Privacidad y uso responsable
+## ⚖️ Licencia y créditos
 
-- **OCR.** El escaneo envía la imagen seleccionada a OCR.Space usando la clave integrada en la extensión; si el servicio falla, usa Tesseract.js local como respaldo. Las imágenes enviadas se procesan en `api.ocr.space`. No se leen códigos de barras.
-- La extensión puede enviar mensajes y cerrar tickets. Úsala solo con autorización y verifica el ticket antes de confirmar acciones.
-- No incluyas datos de clientes ni credenciales en capturas, muestras o paquetes compartidos.
+El código original de LUCARIO-EXP está bajo la licencia propietaria de [`LICENSE`](LICENSE). Esta licencia no cubre software ni materiales de terceros. Sus avisos se conservan en [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), en [`licenses/third-party/`](licenses/third-party/) o junto al archivo correspondiente.
 
-## 📜 Créditos y licencias
+El motor incluye Tesseract.js, Tesseract core y modelos `tessdata_fast` bajo avisos Apache-2.0. El paquete de Tesseract.js también incluye un aviso MIT para `regenerator-runtime`. La licencia de LUCARIO no reemplaza ni modifica esos términos.
 
-El código original de LUCARIO-EXP tiene una licencia propietaria; consulta [`LICENSE`](LICENSE). Esta licencia no cubre componentes de terceros. Tesseract.js y los modelos `tessdata_fast` conservan sus licencias y avisos correspondientes, resumidos en [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) y disponibles en [`ocr/`](ocr).
+## 🧭 Documentación
+
+- [Guía de pruebas](docs/PRUEBAS.md)
+- [Referencia de modelos y conversiones](docs/reference/equipment-models-and-conversions.js.txt)
+- [Convención de mensajes de commit](docs/COMMIT_CONVENTION.md)
+- [Avisos de terceros](THIRD_PARTY_NOTICES.md)
