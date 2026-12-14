@@ -66,7 +66,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
     chrome.notifications.create(nid, {
       type: "basic",
-      iconUrl: "assets/icons/icon128.png",
+      iconUrl: chrome.runtime.getURL("assets/icons/icon128.png"),
       title: String(request.title || "🐺 LUCARIO - EXP").slice(0, 80),
       message: String(request.body || "").slice(0, 180),
       priority: 2
@@ -111,7 +111,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       notificationId,
       {
         type: "basic",
-        iconUrl: "assets/icons/icon128.png",
+        iconUrl: chrome.runtime.getURL("assets/icons/icon128.png"),
         title: titleText,
         message: bodyText,
         priority: 2
