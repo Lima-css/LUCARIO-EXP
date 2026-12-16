@@ -1,23 +1,17 @@
 # Avisos de terceros
 
-LUCARIO EXP incluye componentes de terceros en `ocr/` para leer etiquetas de equipos de forma local. Los textos de licencia y los avisos originales se conservan sin cambios en esa carpeta; este archivo solo los indica. La librería ZXing-WASM (lector de códigos de barras) se retiró del proyecto junto con sus avisos, porque ya no se distribuye.
+LUCARIO EXP incluye componentes de terceros para el respaldo local del reconocimiento de etiquetas. Los avisos y licencias se agrupan en `licenses/third-party/` o permanecen junto al paquete que los requiere.
 
-| Componente | Archivos en `ocr/` | Licencia y avisos |
+| Componente | Archivos incluidos | Licencia y aviso |
 | --- | --- | --- |
-| Tesseract.js (cliente y worker) | `tesseract.min.js`, `worker.min.js` | Apache-2.0: `LICENSE-TESSERACT.txt`. Aviso del bundler (regenerator-runtime, MIT): `tesseract.min.js.LICENSE.txt` |
-| Tesseract core (WASM) | `tesseract-core-simd.wasm.js` | Apache-2.0: `LICENSE-CORE.txt` |
-| Modelos de idioma tessdata_fast (inglés y español) | `eng.traineddata.gz`, `spa.traineddata.gz` | Apache-2.0: `NOTICE-ENG.txt`, `NOTICE-SPA.txt` |
+| Tesseract.js (cliente y worker) | `ocr/vendor/tesseract/tesseract.min.js`, `ocr/vendor/tesseract/worker.min.js` | Apache-2.0: `licenses/third-party/tesseract/LICENSE-TESSERACT.txt`. Aviso MIT del bundler: `ocr/vendor/tesseract/tesseract.min.js.LICENSE.txt`. |
+| Tesseract core (WASM) | `ocr/vendor/tesseract/tesseract-core-simd.wasm.js` | Apache-2.0: `licenses/third-party/tesseract/LICENSE-CORE.txt`. |
+| Modelos `tessdata_fast` (inglés y español) | `ocr/models/eng.traineddata.gz`, `spa.traineddata.gz` | Apache-2.0: `licenses/third-party/tesseract/NOTICE-ENG.txt`, `NOTICE-SPA.txt`. |
 
-## Código reutilizado de `plantillas-extension` (`assets/vendor/plantillas-extension/`)
+## Datos de prueba
 
-| Componente | Archivos | Licencia y avisos |
-| --- | --- | --- |
-| Lectura OCR, preprocesado, extractores por tipo de equipo y selector de imagen, adaptados de `plantillas-extension` (AnGeLJoHnLl), reutilizados con autorización de la persona responsable del proyecto | `ocr/engine.js`, `src/content/content.js` (selector `lcOcrImageFromEvent`) | MIT: `assets/vendor/plantillas-extension/LICENSE-plantillas-extension.txt` |
+`simulador/fixtures/` contiene una página guardada para el simulador local. El origen y los términos de redistribución de esa captura no están confirmados; se conserva para pruebas internas.
 
-## Contenido de prueba sin licencia verificada
+## Código original de LUCARIO
 
-La carpeta `simulador/fixtures/` (antes `AMERICA MOVIL_files/`) contiene una página guardada del navegador usada solo para el simulador local. Su origen y licencia no están documentados en el repositorio. No debe redistribuirse fuera del uso interno de pruebas hasta que se confirme.
-
-## Licencia del código propio
-
-Pendiente de definir. El código propio de LUCARIO EXP todavía no tiene licencia en el repositorio.
+El código original cuyos derechos pertenecen a LUCARIO EXP está sujeto a la licencia propietaria de [`LICENSE`](LICENSE). Los archivos y materiales sujetos a licencias propias de terceros quedan excluidos y conservan sus términos originales.

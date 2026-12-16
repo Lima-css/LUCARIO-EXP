@@ -21,7 +21,7 @@ window.resolverModeloHfcPorMac=mac=>OUI_HFC[String(mac||'').replace(/[^0-9A-F]/g
 window.getCurrentTech=()=>CURRENT_TECH;
 function getWorker(){
  if(!workerPromise)workerPromise=Tesseract.createWorker('spa+eng',Tesseract.OEM.LSTM_ONLY,{
-  workerPath:here('worker.min.js'),corePath:here('tesseract-core-simd.wasm.js'),langPath:here('./'),workerBlobURL:false,cacheMethod:'write'
+  workerPath:here('vendor/tesseract/worker.min.js'),corePath:here('vendor/tesseract/tesseract-core-simd.wasm.js'),langPath:here('models/'),workerBlobURL:false,cacheMethod:'write'
  }).catch(error=>{workerPromise=null;throw error;});
  return workerPromise;
 }

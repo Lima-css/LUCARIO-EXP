@@ -4184,6 +4184,28 @@
   }
 
   let tplCache = { ticket: null, at: 0, key: null };
+  const TPL_PRIMARY_SOT_STORAGE_KEY = 'lucario_primary_sot_by_ticket_v1';
+  const tplPrimarySotByTicket = new Map();
+  try {
+    const savedPrimarySots = JSON.parse(localStorage.getItem(TPL_PRIMARY_SOT_STORAGE_KEY) || '{}');
+    for (const [ticket, sot] of Object.entries(savedPrimarySots)) {
+      if (/^\d{5,12}$/.test(String(ticket)) && /^\d{5,12}$/.test(String(sot))) {
+        tplPrimarySotByTicket.set(String(ticket), String(sot));
+      }
+    }
+  } catch (_) { }
+
+  function tplRememberPrimarySot(ticket, sot) {
+    const tNum = String(ticket || '').trim();
+    const value = String(sot || '').trim();
+    if (!/^\d{5,12}$/.test(tNum) || !/^\d{5,12}$/.test(value) || tplPrimarySotByTicket.has(tNum)) return;
+    tplPrimarySotByTicket.set(tNum, value);
+    // Mantener acotado el almacenamiento local al historial reciente de tickets.
+    while (tplPrimarySotByTicket.size > 1000) tplPrimarySotByTicket.delete(tplPrimarySotByTicket.keys().next().value);
+    try {
+      localStorage.setItem(TPL_PRIMARY_SOT_STORAGE_KEY, JSON.stringify(Object.fromEntries(tplPrimarySotByTicket)));
+    } catch (_) { }
+  }
 
   // Texto de las solicitudes del técnico (historial por API + burbujas visibles del chat)
   function tplCollectText(sel) {
@@ -4221,8 +4243,11 @@
       const servicio = shyNorm(lastOf(/(?<![\p{L}])servicio[ \t]*:[ \t]*([^\r\n]+)/giu));
       const sub = shyNorm(lastOf(/sub[ \t]*motivo[ \t]*:[ \t]*([^\r\n]+)/gi));
       key = lcRefineTemplate(tplKeyFromText(sub, servicio, ""), servicio, sub, text);
+      // La primera SOT del contexto del ticket es la primaria. Una respuesta
+      // posterior del técnico puede mencionar otra y no debe sustituirla.
       const sots = [...text.matchAll(/SOT\s*[:#-]?\s*(\d{5,12})/gi)];
-      sot = sots.length ? sots[sots.length - 1][1] : '';
+      sot = tplPrimarySotByTicket.get(String(sel)) || (sots.length ? sots[0][1] : '');
+      if (sot) tplRememberPrimarySot(sel, sot);
     } catch (e) { }
     tplCache = { ticket: sel, at: now, key, sot };
     return key;
