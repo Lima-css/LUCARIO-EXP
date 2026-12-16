@@ -5963,7 +5963,7 @@ container.setAttribute('data-darkreader-ignore', '');
     if (!show) { if (box) box.hidden = true; return; }
     if (!box) {
       box = document.createElement('div'); box.id = 'lc-simple-aut'; box.className = 'lc-template-field';
-      const label = document.createElement('label'); label.textContent = 'CODIGO DE AUT.'; label.htmlFor = 'lc-simple-aut-sel';
+      const label = document.createElement('label'); label.textContent = 'MOTIVO'; label.htmlFor = 'lc-simple-aut-sel';
       const sel = document.createElement('select'); sel.className = 'tpl-select'; sel.id = 'lc-simple-aut-sel';
       sel.add(new Option('— Elige una opción —', '')); LC_AUT_OPTIONS.forEach(v => sel.add(new Option(v, v))); sel.add(new Option('Escribir manualmente', '__OTRO'));
       const manual = document.createElement('input'); manual.className = 'lc-auth-input'; manual.id = 'lc-simple-aut-manual'; manual.autocomplete = 'off'; manual.placeholder = 'Escribe el código'; manual.style.textTransform = 'uppercase'; manual.setAttribute('aria-label', 'Código de autorización manual');
@@ -6137,7 +6137,7 @@ container.setAttribute('data-darkreader-ignore', '');
       if(key==='equipo'&&parts&&/^CODIGO DE AUT/i.test(parts[1])){
         const AUT_OPTIONS=['CAMBIO A DOCSIS 3.0 A 3.1','SOT DE CAMBIO DE EQUIPO'];
         const row=document.createElement('div');row.className='lc-template-field';
-        const title=document.createElement('label');title.textContent='CODIGO DE AUT.';
+        const title=document.createElement('label');title.textContent='MOTIVO';
         const sel=document.createElement('select');sel.className='tpl-select';sel.id='lc-fill-'+index;title.htmlFor=sel.id;
         sel.add(new Option('— Elige una opción —',''));AUT_OPTIONS.forEach(v=>sel.add(new Option(v,v)));sel.add(new Option('Escribir manualmente','__OTRO'));
         const manual=document.createElement('input');manual.className='lc-auth-input';manual.autocomplete='off';manual.placeholder='Escribe el código';manual.style.textTransform='uppercase';manual.setAttribute('aria-label','Código de autorización manual');
