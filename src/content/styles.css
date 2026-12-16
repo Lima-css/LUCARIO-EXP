@@ -1570,8 +1570,11 @@ body.lc-ocr-picking img {cursor:crosshair!important;}
 #lc-template-assist .lc-auth-equipment-row>.lc-auth-input,#lc-template-assist .lc-auth-equipment-row>.tpl-select{grid-column:1/-1}
 #lc-template-assist .lc-auth-equipment-row>.lc-inline-sac,#lc-auth-modal .lc-auth-equipment-row>.lc-inline-sac{grid-column:1/-1}
 /* Botón 🎯 junto al número de serie (primera fila), en lugar de debajo del modelo */
-#lc-template-assist .lc-auth-equipment-row>input[aria-label="Serie o MAC"]{grid-column:1;grid-row:3}
+#lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row>input[aria-label="Serie o MAC"]{grid-column:1;grid-row:3}
 #lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row>.lc-template-ocr{grid-column:2;grid-row:3;justify-self:stretch;align-self:stretch}
+/* Retirar / instalar: 🎯 al lado de Quitar, con el serial a todo el ancho */
+#lc-template-assist .lc-auth-equipment-row:not([data-role]):has(>.lc-template-ocr){grid-template-columns:minmax(0,1fr) 36px}
+#lc-template-assist .lc-auth-equipment-row:not([data-role])>.lc-template-ocr{grid-column:2;grid-row:auto;justify-self:stretch;align-self:stretch}
 /* Autocompletado: "Equipo activado" y HFC/FTTH arriba del campo de serie */
 #lc-template-assist .lc-eq-plantillas .lc-eq-heading{grid-row:1}
 #lc-template-assist .lc-eq-plantillas .lc-eq-tech{grid-row:2}
