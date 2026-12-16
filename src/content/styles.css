@@ -1570,8 +1570,11 @@ body.lc-ocr-picking img {cursor:crosshair!important;}
 #lc-template-assist .lc-auth-equipment-row>.lc-auth-input,#lc-template-assist .lc-auth-equipment-row>.tpl-select{grid-column:1/-1}
 #lc-template-assist .lc-auth-equipment-row>.lc-inline-sac,#lc-auth-modal .lc-auth-equipment-row>.lc-inline-sac{grid-column:1/-1}
 /* Botón 🎯 junto al número de serie (primera fila), en lugar de debajo del modelo */
-#lc-template-assist .lc-auth-equipment-row>input:first-child{grid-column:1;grid-row:1}
-#lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row>.lc-template-ocr{grid-column:2;grid-row:1;justify-self:stretch;align-self:stretch}
+#lc-template-assist .lc-auth-equipment-row>input[aria-label="Serie o MAC"]{grid-column:1;grid-row:3}
+#lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row>.lc-template-ocr{grid-column:2;grid-row:3;justify-self:stretch;align-self:stretch}
+/* Autocompletado: "Equipo activado" y HFC/FTTH arriba del campo de serie */
+#lc-template-assist .lc-eq-plantillas .lc-eq-heading{grid-row:1}
+#lc-template-assist .lc-eq-plantillas .lc-eq-tech{grid-row:2}
 .lc-inline-sac{min-width:0;border:1px solid #31536c;border-radius:6px;background:#10243a;color:#d7eafa;font:11px/1.35 system-ui,sans-serif}
 .lc-inline-sac[hidden]{display:none!important}
 .lc-inline-sac summary{padding:6px 8px;color:#9edff7;font-weight:750;cursor:pointer;list-style-position:inside}
