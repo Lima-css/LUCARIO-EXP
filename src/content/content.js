@@ -3637,11 +3637,8 @@
         shyCaptureAdvisorTemplate(f, text, `live:${m.uuid || ''}:${text}`, Date.now());
       }
       if (isQuestion && f.state !== 'closing' && f.state !== 'closed') {
-        const duplicate = f.state === 'waiting' && f.qSource === 'live' && f.qStart && Date.now() - f.qStart < 20000;
-        if (!duplicate) {
-          f.qStart = Date.now(); f.qSource = 'live'; f.stickyReply = false; f.notifiedDue = false;
-          f.state = 'waiting';
-        }
+        f.qStart = Date.now(); f.qSource = 'live'; f.stickyReply = false; f.notifiedDue = false;
+        f.state = 'waiting';
       }
       f.updated = Date.now(); shySave(); shyRender();
     } else {
@@ -5117,8 +5114,6 @@
   // Inicia (o reinicia) la cuenta de 3 minutos de un ticket
   function shyStartTimer(f) {
     if (!f || f.state === 'closing' || f.state === 'closed') return;
-    const duplicate = f.state === 'waiting' && f.qSource === 'live' && f.qStart && Date.now() - f.qStart < 20000;
-    if (duplicate) return;
     f.qStart = Date.now(); f.qSource = 'live'; f.stickyReply = false; f.notifiedDue = false;
     f.state = 'waiting';
     f.updated = Date.now(); shySave(); shyRender();
