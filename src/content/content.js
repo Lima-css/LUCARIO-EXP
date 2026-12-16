@@ -6088,6 +6088,23 @@ container.setAttribute('data-darkreader-ignore', '');
         lcModes.entries.push({index,label:'OBS',state:()=>inp.value,get:()=>pending()?inp.value.trim().toUpperCase():''});
         return;
       }
+      if(key==='equipo'&&parts&&/^CODIGO DE AUT/i.test(parts[1])){
+        const AUT_OPTIONS=['CAMBIO A DOCSIS 3.0 A 3.1','SOT DE CAMBIO DE EQUIPO'];
+        const row=document.createElement('div');row.className='lc-template-field';
+        const title=document.createElement('label');title.textContent='CODIGO DE AUT.';
+        const sel=document.createElement('select');sel.className='tpl-select';sel.id='lc-fill-'+index;title.htmlFor=sel.id;
+        sel.add(new Option('— Elige una opción —',''));AUT_OPTIONS.forEach(v=>sel.add(new Option(v,v)));sel.add(new Option('Escribir manualmente','__OTRO'));
+        const manual=document.createElement('input');manual.className='lc-auth-input';manual.autocomplete='off';manual.placeholder='Escribe el código';manual.style.textTransform='uppercase';manual.setAttribute('aria-label','Código de autorización manual');
+        const saved=String(typeof localDraft[index]==='string'?localDraft[index]:parts[2]).trim();
+        if(saved.startsWith('@@')){sel.value='__OTRO';manual.value=saved.slice(2);}
+        else sel.value=AUT_OPTIONS.includes(saved.toUpperCase())?saved.toUpperCase():'';
+        const syncManual=()=>{manual.hidden=sel.value!=='__OTRO';};syncManual();
+        sel.addEventListener('change',()=>{syncManual();if(sel.value==='__OTRO')manual.focus();});
+        row.append(title,sel,manual);host.append(row);
+        const autText=()=>sel.value==='__OTRO'?manual.value.trim().toUpperCase():sel.value;
+        lcModes.entries.push({index,label:parts[1],state:()=>sel.value==='__OTRO'?'@@'+manual.value:sel.value,get:()=>autText()});
+        return;
+      }
       if(!parts||/^(?:N\. TICKET|TICKET|REALIZADO POR|ESTADO|CONFORMIDAD)$/i.test(parts[1]))return;
       const label=parts[1], equipment=/^EQUIPOS?\b/i.test(label);
       if((key==='mesh'||key==='desactivacion_mesh')&&/^SERIE\s+REPETIDOR$/i.test(label)){
