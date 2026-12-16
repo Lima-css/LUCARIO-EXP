@@ -5950,6 +5950,51 @@ container.setAttribute('data-darkreader-ignore', '');
     }
     return true;
   }
+  // Modo "Solo plantilla" · Cambio de equipo: desplegable de CODIGO DE AUT.
+  // Escribe la línea directamente en el texto de la plantilla (área de observaciones).
+  const LC_AUT_OPTIONS = ['CAMBIO A DOCSIS 3.0 A 3.1', 'SOT DE CAMBIO DE EQUIPO'];
+  const LC_AUT_LINE_RE = /^CODIGO DE AUT\.?:.*$/im;
+  function lcSimpleAutRender(f, key) {
+    const root = document.getElementById('lc-template-assist');
+    const host = document.getElementById('lc-template-fields');
+    const obs = document.getElementById('shy-obs');
+    let box = document.getElementById('lc-simple-aut');
+    const show = key === 'equipo' && lcModes.mode === 'simple' && obs && root && host && LC_AUT_LINE_RE.test(obs.value) && lcCanEditFields(f);
+    if (!show) { if (box) box.hidden = true; return; }
+    if (!box) {
+      box = document.createElement('div'); box.id = 'lc-simple-aut'; box.className = 'lc-template-field';
+      const label = document.createElement('label'); label.textContent = 'CODIGO DE AUT.'; label.htmlFor = 'lc-simple-aut-sel';
+      const sel = document.createElement('select'); sel.className = 'tpl-select'; sel.id = 'lc-simple-aut-sel';
+      sel.add(new Option('— Elige una opción —', '')); LC_AUT_OPTIONS.forEach(v => sel.add(new Option(v, v))); sel.add(new Option('Escribir manualmente', '__OTRO'));
+      const manual = document.createElement('input'); manual.className = 'lc-auth-input'; manual.id = 'lc-simple-aut-manual'; manual.autocomplete = 'off'; manual.placeholder = 'Escribe el código'; manual.style.textTransform = 'uppercase'; manual.setAttribute('aria-label', 'Código de autorización manual');
+      box.append(label, sel, manual);
+      root.insertBefore(box, host);
+      const apply = () => {
+        const obsEl = document.getElementById('shy-obs');
+        const form = closureFormsByTicket.get(box.dataset.ticket);
+        if (!obsEl || !form || !LC_AUT_LINE_RE.test(obsEl.value)) return;
+        const value = sel.value === '__OTRO' ? manual.value.trim().toUpperCase() : sel.value;
+        const text = obsEl.value.replace(LC_AUT_LINE_RE, 'CODIGO DE AUT.: ' + value);
+        obsEl.value = text; form.obs = text; form.obsEdited = true; form.obsAuto = false; form.obsDirty = true; form.obsEditedAt = Date.now();
+        shyApplyTemplateClosure(form, text); shySaveDraft(form); form.updated = Date.now(); shySave(); shyAutoSize(obsEl);
+      };
+      sel.addEventListener('change', () => { manual.hidden = sel.value !== '__OTRO'; if (sel.value === '__OTRO') manual.focus(); apply(); });
+      manual.addEventListener('input', apply);
+      box._apply = apply;
+    }
+    box.hidden = false;
+    box.dataset.ticket = String(f.ticketnum);
+    // Sincroniza el desplegable con el texto actual, sin pisar lo que el usuario escribe a mano.
+    const sel = box.querySelector('select'), manual = box.querySelector('input');
+    if (!box.contains(document.activeElement)) {
+      const current = (obs.value.match(LC_AUT_LINE_RE)?.[0] || '').replace(/^CODIGO DE AUT\.?:\s*/i, '').trim();
+      const upper = current.toUpperCase();
+      if (LC_AUT_OPTIONS.includes(upper)) { sel.value = upper; manual.value = ''; }
+      else if (upper) { sel.value = '__OTRO'; manual.value = upper; }
+      else { sel.value = ''; manual.value = ''; }
+      manual.hidden = sel.value !== '__OTRO';
+    }
+  }
   function lcAssistModeRender(f) {
     const root=document.getElementById('lc-template-assist'); if(!root)return;
     const visible=lcCanEditFields(f);root.hidden=!visible;
@@ -5973,6 +6018,7 @@ container.setAttribute('data-darkreader-ignore', '');
     if(document.activeElement!==mode)mode.value=lcModes.mode;
     const key=tplResolvedKey(f);
     const fieldsOn=Boolean(key&&lcModes.mode==='fields');host.hidden=!fieldsOn;
+    lcSimpleAutRender(f,key);
     const signature=String(f.ticketnum)+'|'+key+'|'+lcModes.mode;
     if(lcModes.rendered===signature)return;
     lcModes.rendered=signature;host.replaceChildren();lcModes.entries=[];
