@@ -1580,6 +1580,7 @@ body.lc-ocr-picking img {cursor:crosshair!important;}
 /* Código de autorización (modal): 🎯 al costado del campo Serie o MAC */
 #lc-auth-modal .lc-auth-equipment-row:has(>.lc-template-ocr)>input[aria-label="Serie o MAC"]{grid-column:1;grid-row:1}
 #lc-auth-modal .lc-auth-equipment-row>.lc-template-ocr{grid-column:2;grid-row:1;justify-self:stretch;align-self:stretch}
+#lc-auth-modal .lc-auth-equipment-row>button[aria-label="Quitar este equipo"]{grid-column:1/-1}
 /* Autocompletado: "Equipo activado" y HFC/FTTH arriba del campo de serie */
 #lc-template-assist .lc-eq-plantillas .lc-eq-heading{grid-row:1}
 #lc-template-assist .lc-eq-plantillas .lc-eq-tech{grid-row:2}
