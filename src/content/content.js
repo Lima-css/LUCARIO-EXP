@@ -3982,7 +3982,7 @@
     registro: ['TICKET: {TICKET}', TPL_HEAD + 'REGISTRO DE EQUIPO', 'EQUIPOS REGISTRADOS: ', 'ESTADO: REGISTRADO', TPL_WHO].join('\n'),
     activacion: ['TICKET: {TICKET}', TPL_HEAD + 'ACTIVACION', 'EQUIPOS ACTIVADOS: ', '', 'ESTADO:  ACTIVADO', TPL_WHO].join('\n'),
     plan: ['TICKET: {TICKET}', TPL_HEAD + 'CAMBIO DE PLAN', '', 'EQUIPOS ACTIVOS: ', '', 'EQUIPOS RETIRAR: ', '', 'EQUIPOS INSTALAR: ', '', 'ESTADO: ATENDIDO', TPL_WHO].join('\n'),
-    equipo: ['TICKET: {TICKET}', TPL_HEAD + 'CAMBIO DE EQUIPO', 'EQUIPOS RETIRAR: ', '', 'EQUIPOS INSTALAR: ', '', 'CODIGO DE AUT.: ', 'ESTADO:  ACTIVADO', 'REALIZADO POR: {ASESOR}'].join('\n'),
+    equipo: ['TICKET: {TICKET}', TPL_HEAD + 'CAMBIO DE EQUIPO', 'EQUIPOS RETIRAR: ', '', 'EQUIPOS INSTALAR: ', '', 'MOTIVO: ', 'ESTADO:  ACTIVADO', 'REALIZADO POR: {ASESOR}'].join('\n'),
     mesh: ['TICKET: {TICKET}', TPL_HEAD + 'ACTIVACION MESH', 'SERIE REPETIDOR: ', 'ESTADO: REGISTRADO', TPL_WHO].join('\n'),
     reenvio: ['TICKET: {TICKET}', TPL_HEAD + 'REENVÍO', 'EQUIPOS CON REENVIO DE SEÑAL: ', '', 'CONFORMIDAD:  ATENDIDO', TPL_WHO].join('\n'),
     traslado: ['TICKET: {TICKET}', TPL_HEAD + 'TRASLADO EXTERNO', 'EQUIPOS ACTIVADOS: ', '', 'ESTADO:  ACTIVADO', TPL_WHO].join('\n'),
@@ -5950,10 +5950,10 @@ container.setAttribute('data-darkreader-ignore', '');
     }
     return true;
   }
-  // Modo "Solo plantilla" · Cambio de equipo: desplegable de CODIGO DE AUT.
+  // Modo "Solo plantilla" · Cambio de equipo: desplegable de MOTIVO.
   // Escribe la línea directamente en el texto de la plantilla (área de observaciones).
   const LC_AUT_OPTIONS = ['CAMBIO A DOCSIS 3.0 A 3.1', 'SOT DE CAMBIO DE EQUIPO'];
-  const LC_AUT_LINE_RE = /^CODIGO DE AUT\.?:.*$/im;
+  const LC_AUT_LINE_RE = /^(?:MOTIVO|CODIGO DE AUT\.?):.*$/im;
   function lcSimpleAutRender(f, key) {
     const root = document.getElementById('lc-template-assist');
     const host = document.getElementById('lc-template-fields');
@@ -5974,7 +5974,7 @@ container.setAttribute('data-darkreader-ignore', '');
         const form = closureFormsByTicket.get(box.dataset.ticket);
         if (!obsEl || !form || !LC_AUT_LINE_RE.test(obsEl.value)) return;
         const value = sel.value === '__OTRO' ? manual.value.trim().toUpperCase() : sel.value;
-        const text = obsEl.value.replace(LC_AUT_LINE_RE, 'CODIGO DE AUT.: ' + value);
+        const text = obsEl.value.replace(LC_AUT_LINE_RE, 'MOTIVO: ' + value);
         obsEl.value = text; form.obs = text; form.obsEdited = true; form.obsAuto = false; form.obsDirty = true; form.obsEditedAt = Date.now();
         shyApplyTemplateClosure(form, text); shySaveDraft(form); form.updated = Date.now(); shySave(); shyAutoSize(obsEl);
       };
@@ -5987,7 +5987,7 @@ container.setAttribute('data-darkreader-ignore', '');
     // Sincroniza el desplegable con el texto actual, sin pisar lo que el usuario escribe a mano.
     const sel = box.querySelector('select'), manual = box.querySelector('input');
     if (!box.contains(document.activeElement)) {
-      const current = (obs.value.match(LC_AUT_LINE_RE)?.[0] || '').replace(/^CODIGO DE AUT\.?:\s*/i, '').trim();
+      const current = (obs.value.match(LC_AUT_LINE_RE)?.[0] || '').replace(/^(?:MOTIVO|CODIGO DE AUT\.?):\s*/i, '').trim();
       const upper = current.toUpperCase();
       if (LC_AUT_OPTIONS.includes(upper)) { sel.value = upper; manual.value = ''; }
       else if (upper) { sel.value = '__OTRO'; manual.value = upper; }
@@ -6134,7 +6134,7 @@ container.setAttribute('data-darkreader-ignore', '');
         lcModes.entries.push({index,label:'OBS',state:()=>inp.value,get:()=>pending()?inp.value.trim().toUpperCase():''});
         return;
       }
-      if(key==='equipo'&&parts&&/^CODIGO DE AUT/i.test(parts[1])){
+      if(key==='equipo'&&parts&&/^(?:MOTIVO|CODIGO DE AUT\.?)$/i.test(parts[1])){
         const AUT_OPTIONS=['CAMBIO A DOCSIS 3.0 A 3.1','SOT DE CAMBIO DE EQUIPO'];
         const row=document.createElement('div');row.className='lc-template-field';
         const title=document.createElement('label');title.textContent='MOTIVO';
