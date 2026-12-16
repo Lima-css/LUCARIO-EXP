@@ -4017,9 +4017,9 @@
     ].join('\n'),
     pext_hfc_catv: [
       'MESA MULTISKILL - DERIVACION PEXT', 'MALA SEÑAL CATV BASICO/DIGITAL', 'N. TICKET: {TICKET}',
-      'IN BAND SNR = / SINGAL POWER=', 'FRECUENCIA INBAND=', 'ERRORES /CORRECCIONES=', 'CANAL TV PRUEBA=',
-      'OBB SNR = / SINGAL POWER=', 'Valor TAP=', 'Ubicacion TAP=', 'TORRE= PISO=', 'Plano=',
-      'Cintillo CLI=', 'Cintillo REF=', 'OBS:PRUEBA EN TAP IMAGEN PIXELEADO', TPL_WHO
+      'IN BAND SNR / SINGAL POWER:', 'FRECUENCIA INBAND:', 'ERRORES /CORRECCIONES:', 'CANAL TV PRUEBA:',
+      'OBB SNR / SINGAL POWER:', 'Valor TAP:', 'Ubicacion TAP:', 'TORRE: PISO:', 'Plano:',
+      'Cintillo CLI:', 'Cintillo REF:', 'OBS:PRUEBA EN TAP IMAGEN PIXELEADO', TPL_WHO
     ].join('\n'),
 
     // ---- SOT Generación de Mantto ----
