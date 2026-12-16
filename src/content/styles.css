@@ -1446,9 +1446,11 @@ body.lc-ocr-picking img {cursor:crosshair!important;}
 #lc-auth-modal .lc-auth-equipment-row > button[aria-label="Quitar este equipo"] {background:#263041;border-color:#4c596b;color:#e3cdd5}
 #lc-auth-modal .lc-auth-equipment-row .lc-template-ocr {font-size:16px;line-height:1;padding:3px}
 #lc-auth-modal .lc-auth-equipment-row:has(>.lc-template-ocr) >input:first-child {grid-column:1}
-#lc-auth-modal .lc-auth-equipment-row>.lc-template-ocr {grid-column:2;width:36px;min-height:31px;padding:0}
+#lc-auth-modal .lc-auth-equipment-row:has(>.lc-template-ocr) {grid-template-columns:minmax(0,1fr) 36px}
+#lc-auth-modal .lc-auth-equipment-row>.lc-template-ocr {grid-column:2;grid-row:auto;justify-self:stretch;min-height:31px;padding:0}
 #lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row:has(>.lc-template-ocr) >input:first-child {grid-column:1}
-#lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row>.lc-template-ocr {grid-column:2;width:36px;min-height:31px;padding:0}
+#lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row:has(>.lc-template-ocr) {grid-template-columns:minmax(0,1fr) 36px}
+#lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row>.lc-template-ocr {grid-column:2;grid-row:auto;justify-self:stretch;min-height:31px;padding:0}
 #lc-auth-modal .lc-auth-equipment-add {width:100%;min-height:27px;margin-top:3px;padding:4px 6px;border:1px dashed #3b627e;border-radius:6px;background:#182e43;color:#81d4ee;font:650 11px/1.3 system-ui,sans-serif;cursor:pointer}
 #lc-auth-modal .lc-auth-equipment-row :is(input,select,button):focus-visible,#lc-auth-modal .lc-auth-equipment-add:focus-visible {outline:2px solid #81d4ee;outline-offset:1px}
 #lc-auth-modal .lc-auth-equipment-row [hidden]{display:none!important}
