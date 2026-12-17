@@ -3890,10 +3890,6 @@
     }
 
     shyAutoSize($('shy-obs'));
-
-    // Lista de pendientes (todos los chats con cuenta atrás o vencidos)
-    const pend = [...closureFormsByTicket.values()].filter((x) => ['waiting', 'expired', 'error'].includes(x.state) && (!f || x.ticketnum !== f.ticketnum));
-    $('shy-pending').innerHTML = pend.slice(0, 6).map((x) => `<div class="shy-pend-row" data-state="${x.state}"><b>#${x.ticketnum}</b><span>${shyStatusText(x)}</span></div>`).join('');
   }
 
   function shyUiTick() {
@@ -5560,7 +5556,6 @@ container.setAttribute('data-darkreader-ignore', '');
             <button class="shy-btn shy-btn-yes" id="shy-confirm-yes">Sí</button>
             <button class="shy-btn shy-btn-no" id="shy-confirm-no">No</button>
           </div>
-          <div class="shy-pending" id="shy-pending"></div>
         </div>
       </div>
     `;
