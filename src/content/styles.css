@@ -1746,3 +1746,8 @@ img.lc-ocr-photo-highlight{outline:2px solid #8ee8ff!important;outline-offset:2p
 #lc-template-assist .lc-eq-addbar{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:4px}
 #lc-template-assist .lc-eq-add{min-height:30px;border:1px dashed #3b627e;border-radius:7px;background:#182e43;color:var(--lc-accent);font:700 12px/1.2 system-ui,sans-serif;cursor:pointer}
 .lc-template-field[hidden]{display:none!important}
+.lc-plume-group{display:grid;gap:6px;padding:8px;margin:6px 0;border:1px solid #2c4a63;border-radius:8px;background:#132538}
+.lc-plume-item{display:grid;gap:6px;padding:8px;border:1px solid #2c4a63;border-radius:8px;background:#0f1d2d}
+.lc-plume-top{display:flex;justify-content:flex-end;gap:6px}
+.lc-plume-serie{display:flex;gap:6px;align-items:center}
+.lc-plume-serie .lc-auth-input{flex:1;min-width:0}

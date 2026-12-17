@@ -3946,6 +3946,8 @@
     { key: 'traslado',     label: 'Traslado externo' },
     { key: 'traslado_interno', label: 'Traslado interno' },
     { key: 'desactivacion_mesh', label: 'Desactivación Mesh' },
+    { key: 'plume_activacion', label: 'Activación Plume' },
+    { key: 'plume_desactivacion', label: 'Desactivación Plume' },
     { key: 'cintillo_hfc', label: 'Cintillos HFC' },
     { key: 'cintillo_ftth', label: 'Cintillos FTTH' },
     { key: 'pext_ftth_sin', label: 'PEXT FTTH · Sin servicio' },
@@ -3984,6 +3986,8 @@
     traslado: ['TICKET: {TICKET}', TPL_HEAD + 'TRASLADO EXTERNO', 'EQUIPOS ACTIVADOS: ', '', 'ESTADO:  ACTIVADO', TPL_WHO].join('\n'),
     traslado_interno: ['TICKET: {TICKET}', TPL_HEAD + 'TRASLADO INTERNO', 'EQUIPOS ACTIVADOS: ', '', 'ESTADO:  ACTIVADO', TPL_WHO].join('\n'),
     desactivacion_mesh: ['TICKET: {TICKET}', TPL_HEAD + 'DESACTIVACION MESH', 'SERIE REPETIDOR: ', 'ESTADO: ATENDIDO', TPL_WHO].join('\n'),
+    plume_activacion: ['TICKET: {TICKET}', TPL_HEAD + 'ACTIVACIÓN PLUME', 'SERIE REPETIDOR: ', 'MAC REPETIDOR: ', 'CORREO: ', 'ESTADO: ATENDIDO', TPL_WHO].join('\n'),
+    plume_desactivacion: ['TICKET: {TICKET}', TPL_HEAD + 'DESACTIVACION PLUME', 'SERIE REPETIDOR: ', 'MAC REPETIDOR: ', 'ESTADO: ATENDIDO', TPL_WHO].join('\n'),
     cintillo_hfc: ['TICKET: {TICKET}', TPL_HEAD + 'CONSULTA DE CINTILLOS HFC', 'PLANO: ', 'DETALLE CINTILLOS: ', TPL_WHO].join('\n'),
     cintillo_ftth: ['TICKET: {TICKET}', TPL_HEAD + 'CONSULTA DE CINTILLOS FTTH', 'PLANO: ', 'DETALLE CINTILLOS: ', TPL_WHO].join('\n'),
 
@@ -4482,6 +4486,20 @@
     }
   }
 
+  function lcMacFromRawText(raw) {
+    const text = String(raw || '').toUpperCase();
+    const m = text.match(/\bMAC\b[^0-9A-Z\r\n]{0,6}((?:[0-9OA-F][:.\- ]?){11}[0-9OA-F])\b/);
+    if (m) {
+      const clean = m[1].replace(/O/g, '0').replace(/[^0-9A-F]/g, '');
+      if (clean.length === 12) return clean;
+    }
+    // Sin la palabra MAC (foto completa): token suelto de 12 caracteres hex, con letras y dígitos.
+    for (const tok of text.split(/[^0-9A-Z]+/)) {
+      const c = tok.replace(/O/g, '0');
+      if (c.length === 12 && /^[0-9A-F]{12}$/.test(c) && /\d/.test(c) && /[A-F]/.test(c)) return c;
+    }
+    return '';
+  }
   function authIdentifier(raw) {
     let value = String(raw).trim().toUpperCase().replace(/^[\s:"']+|[\s"']+$/g,'');
     value = value.replace(/^(?:(?:D\s*-\s*)?S\s*[/.]?\s*N|SERIAL(?:\s+NUMBER)?|SERIE(?:\s+(?:ONT|REPETIDOR))?|C[M]?[\s-]*MAC|MAC|U\.?A\.?)[\s.:=#-]+/, '').replace(/^[\s:"']+|[\s"']+$/g, '');
@@ -5844,7 +5862,7 @@ container.setAttribute('data-darkreader-ignore', '');
     return true;
   }
 
-  function lcOpenOcr(input, kind, ua, button, ontOnly = false) {
+  function lcOpenOcr(input, kind, ua, button, ontOnly = false, onDone = null, plume = false) {
     const toggleOff = lcOcrJob?.button === button;
     lcStopOcr();
     const ticket = lcCurrentTicket();
@@ -5853,7 +5871,7 @@ container.setAttribute('data-darkreader-ignore', '');
     const root = findChatMessagesScrollContainer();
     const row = input.closest('.lc-auth-equipment-row');
     const equipmentType = row?.querySelector('select')?.value || '';
-    const job = { ticket, input, kind, ua, button, root, equipmentType, ontOnly, startValue: input.value,
+    const job = { ticket, input, kind, ua, button, root, equipmentType, ontOnly, onDone, plume, startValue: input.value,
       watch: new AbortController(), selecting: true };
     lcOcrJob = job;
     const { signal } = job.watch;
@@ -5889,9 +5907,10 @@ container.setAttribute('data-darkreader-ignore', '');
         const base64 = await lcOcrEncode(photo);
         if (!base64 || !lcOcrCurrent(job)) return;
         const result = await chrome.runtime.sendMessage({
-          action: 'lcScanChatPhoto', mime: photo.type, base64, kind: job.kind, equipmentType: job.equipmentType
+          action: 'lcScanChatPhoto', mime: photo.type, base64, kind: job.kind, equipmentType: job.equipmentType, plume: job.plume === true
         });
-        lcOcrLast = { rawText: String(result?.rawText || ''), tech: String(result?.tech || ''), value: result?.value || '', model: result?.model || '' };
+        lcOcrLast = { rawText: String(result?.rawText || ''), tech: String(result?.tech || ''), value: result?.value || '', model: result?.model || '', mac: String(result?.mac || '') };
+        if (typeof job.onDone === 'function' && lcOcrCurrent(job)) job.onDone(lcOcrLast);
         if (lcApplySilentOcr(job,result)) {
           const equipment = job.detectedType ? ` · ${job.detectedType}${job.detectedModel ? `: ${job.detectedModel}` : ''}` : '';
           showToast(`${result.engine==='OCR.Space'?'OCR en nube aplicado':'Escaneo aplicado'}${equipment}. Revisa el resultado.`, 'info');
@@ -6097,6 +6116,7 @@ container.setAttribute('data-darkreader-ignore', '');
       const ci=lines.findIndex(x=>/^CONFORMIDAD:/i.test(x));
       if(ci>=0&&!lines.some(x=>/^OBS:/i.test(x)))lines.splice(ci+1,0,'OBS: ');
     }
+    const isPlume=/^plume_/.test(key);
     lines.forEach((line,index)=>{
       const parts=line.match(/^([^:]{2,45}):\s*(.*)$/);
       if(key==='reenvio'&&parts&&/^CONFORMIDAD$/i.test(parts[1])){
@@ -6148,6 +6168,42 @@ container.setAttribute('data-darkreader-ignore', '');
       }
       if(!parts||/^(?:N\. TICKET|TICKET|REALIZADO POR|ESTADO|CONFORMIDAD)$/i.test(parts[1]))return;
       const label=parts[1], equipment=/^EQUIPOS?\b/i.test(label);
+      if(isPlume&&/^MAC\s+REPETIDOR$/i.test(label)){
+        // La MAC se captura junto con la SERIE (bloque lc-plume-group); esta línea no se pinta sola.
+        lcModes.entries.push({index,label,multiline:true,state:()=>'',get:()=>''});
+        return;
+      }
+      if(isPlume&&/^SERIE\s+REPETIDOR$/i.test(label)){
+        const group=document.createElement('div');group.className='lc-plume-group';
+        const listHost=document.createElement('div');listHost.className='lc-plume-list';group.append(listHost);host.append(group);
+        const saved=Array.isArray(localDraft[index])?localDraft[index]:[];
+        const pairs=saved.length?saved.map(p=>({serie:String(p?.serie||''),mac:String(p?.mac||'')})):[{serie:'',mac:''}];
+        const renderItems=()=>{
+          listHost.replaceChildren();
+          pairs.forEach((pair,i)=>{
+            const item=document.createElement('div');item.className='lc-plume-item';
+            const top=document.createElement('div');top.className='lc-plume-top';
+            const scan=document.createElement('button');scan.type='button';scan.className='lc-template-ocr';scan.textContent='🎯';scan.setAttribute('aria-label',`Escanear repetidor ${i+1}`);scan.setAttribute('aria-pressed','false');scan.title='Arrastra un recuadro sobre la etiqueta; Esc para cancelar';
+            if(i){const remove=document.createElement('button');remove.type='button';remove.className='lc-repeater-series-remove';remove.textContent='Quitar';remove.setAttribute('aria-label',`Quitar repetidor ${i+1}`);remove.onclick=()=>{pairs.splice(i,1);renderItems();persistAndUpdate();};top.append(remove);}
+            const serie=document.createElement('input');serie.className='lc-auth-input';serie.autocomplete='off';serie.spellcheck=false;serie.placeholder='Serie del repetidor';serie.setAttribute('aria-label',`Serie del repetidor ${i+1}`);serie.value=pair.serie;
+            const mac=document.createElement('input');mac.className='lc-auth-input';mac.autocomplete='off';mac.spellcheck=false;mac.placeholder='MAC del repetidor';mac.setAttribute('aria-label',`MAC del repetidor ${i+1}`);mac.value=pair.mac;mac.style.textTransform='uppercase';
+            serie.oninput=()=>{pair.serie=serie.value;};
+            mac.oninput=()=>{pair.mac=mac.value;};
+            scan.onclick=()=>lcOpenOcr(serie,'Serie',null,scan,false,(res)=>{
+              // Del mismo recorte se toma la MAC si aparece como "MAC: …" en el texto leído.
+              const m=/^[0-9A-F]{12}$/.test(res?.mac||'')?res.mac:lcMacFromRawText(res?.rawText);
+              if(m&&!mac.value.trim()){mac.value=m;mac.dispatchEvent(new Event('input',{bubbles:true}));}
+            }, true);
+            const serieRow=document.createElement('div');serieRow.className='lc-plume-serie';serieRow.append(serie,scan);
+            if(i)item.append(top);
+            item.append(serieRow,mac);listHost.append(item);
+          });
+        };
+        renderItems();
+        const add=document.createElement('button');add.type='button';add.className='lc-repeater-series-add';add.textContent='+ Agregar repetidor';add.onclick=()=>{pairs.push({serie:'',mac:''});renderItems();persistAndUpdate();listHost.lastElementChild?.querySelector('input')?.focus();};group.append(add);
+        lcModes.entries.push({index,label,multiline:true,state:()=>pairs.map(p=>({...p})),get:()=>pairs.filter(p=>p.serie.trim()||p.mac.trim()).map(p=>['SERIE REPETIDOR: '+lcRepeaterFieldText(p.serie),'MAC REPETIDOR: '+p.mac.trim().toUpperCase()].join('\n')).join('\n')});
+        return;
+      }
       if((key==='mesh'||key==='desactivacion_mesh')&&/^SERIE\s+REPETIDOR$/i.test(label)){
         const group=document.createElement('div');group.className='lc-repeater-series';
         const rowHost=document.createElement('div');rowHost.className='lc-repeater-series-list';group.append(rowHost);host.append(group);
@@ -6220,10 +6276,12 @@ container.setAttribute('data-darkreader-ignore', '');
       }
       const row=document.createElement('div');row.className='lc-template-field';
       const title=document.createElement('label');const field=document.createElement('input');field.className='lc-auth-input';field.id='lc-fill-'+index;field.autocomplete='off';field.value=typeof localDraft[index]==='string'?localDraft[index]:parts[2];
-      title.htmlFor=field.id;title.textContent=label;row.append(title,field);host.append(row);
+      title.htmlFor=field.id;title.textContent=label;row.append(title,field);
+      host.append(row);
       if(/SERIE|MAC|\bONT\b|\bUA\b/i.test(label)){
         const scan=document.createElement('button');scan.type='button';scan.className='lc-template-ocr';scan.textContent='🎯';scan.setAttribute('aria-label','Escanear equipo');scan.setAttribute('aria-pressed','false');scan.title='Arrastra un recuadro sobre la etiqueta; Esc para cancelar';
-        scan.onclick=()=>lcOpenOcr(field,/mac/i.test(label)?'MAC':/\bua\b/i.test(label)?'UA':'Serie',null,scan);row.append(scan);
+        scan.onclick=()=>lcOpenOcr(field,/mac/i.test(label)?'MAC':/\bua\b/i.test(label)?'UA':'Serie',null,scan);
+        row.append(scan);
       }
       lcModes.entries.push({index,label,state:()=>field.value,get:()=>/\b(?:REPETIDOR|MESH)\b/i.test(label) ? lcRepeaterFieldText(field.value) : field.value.trim()});
     });

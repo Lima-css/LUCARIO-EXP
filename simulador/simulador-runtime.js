@@ -1,6 +1,8 @@
 (() => {
  'use strict';
  const subs=new Set();
+ // Misma clave que sac-bridge.js: el simulador usa la nube primero, igual que la extensión.
+ const SIM_OCR_KEY='\x4b\x38\x39\x34\x36\x36\x37\x35\x32\x38\x35\x30\x37\x39\x32\x38\x38\x39\x35\x37';
  const mockRows=[
   {date:'10/12/2026 08:15',action:'Alta ONT · simulada',status:'SUCCESS'},
   {date:'10/12/2026 08:22',action:'Validación · simulada',status:'FAILED'}
@@ -27,7 +29,7 @@
    const finish=result=>{clearTimeout(timer);channel.port1.close();resolve(result);};
    const timer=setTimeout(()=>finish({ok:false}),45000);
    channel.port1.onmessage=({data})=>finish(data);
-   frame.contentWindow.postMessage({...m,action:'lucarioLocalOcrEngine'},location.origin,[channel.port2]);
+   frame.contentWindow.postMessage({...m,ocrSpaceKey:SIM_OCR_KEY,action:'lucarioLocalOcrEngine'},location.origin,[channel.port2]);
   });
  }
  function request(m){

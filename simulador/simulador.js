@@ -433,10 +433,10 @@
   TEST_CASES.forEach(function (c, i) { var o = document.createElement('option'); o.value = String(i); o.textContent = c[0] + ' · Submotivo: ' + c[2] + ' · Servicio: ' + c[1]; caseSelect.appendChild(o); });
   var getCase = function () { return TEST_CASES[Number(caseSelect.value) || 0]; };
   var need = function () { if (!current) { log('Primero abre o crea un ticket', 'warn'); return false; } return true; };
-  const ocrPhotoSamples = [["deco-sei800amx", "Deco SEI800AMX", "SN del deco, no STB MAC"], ["ont-huawei-hg8145x6-13", "ONT Huawei HG8145X6-13", "SN de la ONT, no MAC ni PROD ID"], ["deco-zte-b866v2-h", "Deco ZTE B866V2-H", "Número de serie del deco, no Packing SN ni ETH MAC"], ["ont-huawei-k562e-10", "Huawei K562e-10", "SN de la etiqueta, no MAC"], ["repetidor-zte-h3601p", "Repetidor ZTE H3601P", "D-SN de la caja, no MAC ni EN"], ["ont-huawei-k562e-10-girado", "Huawei K562e-10 · foto girada", "SN con la foto de lado; caso difícil"], ["emta-castlenet-infinity-601", "EMTA CastleNet Infinity 601", "CM MAC (Node ID), no EMTA MAC ni WAN MAC"], ["emta-tg2482al-girada", "EMTA TG2482AL · ejemplo girado", "Etiqueta de referencia basada en el equipo enviado; prueba CMAC y giro"]];
+  const ocrPhotoSamples = [["deco-sei800amx", "Deco SEI800AMX", "SN del deco, no STB MAC"], ["ont-huawei-hg8145x6-13", "ONT Huawei HG8145X6-13", "SN de la ONT, no MAC ni PROD ID"], ["deco-zte-b866v2-h", "Deco ZTE B866V2-H", "Número de serie del deco, no Packing SN ni ETH MAC"], ["ont-huawei-k562e-10", "Huawei K562e-10", "SN de la etiqueta, no MAC"], ["repetidor-zte-h3601p", "Repetidor ZTE H3601P", "D-SN de la caja, no MAC ni EN"], ["repetidor-plume-nm3015", "Repetidor Plume NM3015", "Serie y MAC del repetidor, sin modelo"], ["ont-huawei-k562e-10-girado", "Huawei K562e-10 · foto girada", "SN con la foto de lado; caso difícil"], ["emta-castlenet-infinity-601", "EMTA CastleNet Infinity 601", "CM MAC (Node ID), no EMTA MAC ni WAN MAC"], ["emta-tg2482al-girada", "EMTA TG2482AL · ejemplo girado", "Etiqueta de referencia basada en el equipo enviado; prueba CMAC y giro"]];
   const ocrPhotoList = $('#sim-ocr-photos');
   ocrPhotoSamples.forEach(([file, name, expected]) => {
-    const extension = file === 'emta-tg2482al-girada' ? '.png' : '.jpg';
+    const extension = ['emta-tg2482al-girada', 'repetidor-plume-nm3015'].includes(file) ? '.png' : '.jpg';
     const path = 'samples/ocr-chat/' + file + extension;
     const button = document.createElement('button');
     button.type = 'button';
