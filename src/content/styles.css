@@ -1592,7 +1592,7 @@ body.lc-ocr-picking img {cursor:crosshair!important;}
 .lc-inline-sac{min-width:0;border:1px solid #31536c;border-radius:6px;background:#10243a;color:#d7eafa;font:11px/1.35 system-ui,sans-serif}
 .lc-inline-sac[hidden]{display:none!important}
 .lc-inline-sac summary{padding:6px 8px;color:#9edff7;font-weight:750;cursor:pointer;list-style-position:inside}
-.lc-inline-sac-output{display:grid;gap:4px;max-height:132px;overflow-y:auto;overscroll-behavior:contain;padding:0 7px 7px;color:#c8d9ea;font-size:10px;scrollbar-width:thin;scrollbar-color:#4a7192 #12243a}
+.lc-inline-sac-output{display:grid;gap:4px;max-height:132px;overflow-y:auto;overscroll-behavior:contain;padding:0 7px 7px;color:#c8d9ea;font-size:12px;scrollbar-width:thin;scrollbar-color:#4a7192 #12243a}
 .lc-inline-sac-entry{display:grid;grid-template-columns:16px minmax(0,1fr);align-items:start;gap:6px;padding:5px;border-radius:5px;background:#1a2d43}
 .lc-inline-sac-light{display:block;width:16px;height:16px;object-fit:contain;margin-top:1px}
 .lc-inline-sac-text{display:grid;min-width:0;gap:2px}
@@ -1743,14 +1743,14 @@ img.lc-ocr-photo-highlight{outline:2px solid #8ee8ff!important;outline-offset:2p
 /* Equipos con la estructura de Plantillas: equipo principal con selector HFC/FTTH, + Deco y + Repetidor. */
 #lc-template-assist .lc-eq-plantillas .lc-eq-heading{grid-column:1/-1;order:-3;color:var(--lc-ink);font-size:11px;font-weight:750;letter-spacing:.04em;text-transform:uppercase}
 #lc-template-assist .lc-eq-plantillas .lc-eq-tech{grid-column:1/-1;order:-2;display:grid;grid-template-columns:1fr 1fr;gap:5px}
-#lc-template-assist .lc-eq-plantillas .lc-eq-tech button{min-height:34px;border:1px solid #3b627e;border-radius:7px;background:#182e43;color:var(--lc-ink);font:700 12px/1.2 system-ui,sans-serif;cursor:pointer}
+#lc-template-assist .lc-eq-plantillas .lc-eq-tech button{height:30px;min-height:30px;padding:0 8px;box-sizing:border-box;border:1px solid #3b627e;border-radius:7px;background:#182e43;color:var(--lc-ink);font:700 12px/1.2 system-ui,sans-serif;cursor:pointer}
 #lc-template-assist .lc-eq-plantillas .lc-eq-tech button[aria-pressed="true"]{background:#1b6f8f;border-color:#81d4ee;color:#fff}
 #lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row:not([data-role="deco"])>select:nth-of-type(1),
 #lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row[data-role="repetidor"]>select:nth-of-type(1){display:none}
 #lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row:not([data-role="main"]) .lc-eq-tech{display:none}
 #lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row[data-role="main"]>button[aria-label="Quitar este equipo"]{display:none}
 #lc-template-assist .lc-eq-addbar{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:4px}
-#lc-template-assist .lc-eq-add{min-height:30px;border:1px dashed #3b627e;border-radius:7px;background:#182e43;color:var(--lc-accent);font:700 12px/1.2 system-ui,sans-serif;cursor:pointer}
+#lc-template-assist .lc-eq-add{height:30px;min-height:30px;padding:0 8px;box-sizing:border-box;border:1px dashed #3b627e;border-radius:7px;background:#182e43;color:var(--lc-accent);font:700 12px/1.2 system-ui,sans-serif;cursor:pointer}
 .lc-template-field[hidden]{display:none!important}
 .lc-plume-group{display:grid;gap:6px;padding:8px;margin:6px 0;border:1px solid #2c4a63;border-radius:8px;background:#132538}
 .lc-plume-item{display:grid;gap:6px;padding:8px;border:1px solid #2c4a63;border-radius:8px;background:#0f1d2d}

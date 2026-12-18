@@ -4857,9 +4857,9 @@
       for(const img of tr.querySelectorAll('img')){
         const hint=(img.alt+' '+img.title+' '+img.src);
         const red=/fail|fall|error|rojo/i.test(hint)||(!/succ|exit|green|verde/i.test(hint)&&failed);
-        const path=red?'assets/status-light-red16.png':'assets/status-light-green-glow.png';
-        img.src=getAssetUrl(path)||path;img.alt=red?'Fallido':'Exitoso';img.width=20;img.height=20;
-        img.style.cssText='display:inline-block;vertical-align:middle;margin:-4px -2px -4px -2px;width:20px;height:20px';
+        const path=red?'assets/status-light-red16.png':'assets/status-light-green16.png';
+        img.src=getAssetUrl(path)||path;img.alt=red?'Fallido':'Exitoso';img.width=12;img.height=12;
+        img.style.cssText='display:inline-block;vertical-align:middle;margin:0 2px 0 0;width:12px;height:12px';
       }
     }
   }
@@ -4883,7 +4883,7 @@
       if(!response?.ok){details.dataset.loaded='false';output.textContent=({no_tab:'Abre SAC e inicia sesión en otra pestaña.',auth:'La sesión SAC no está activa.',unexpected:'No se pudo interpretar el historial de SAC.',timeout:'SAC tardó demasiado. Intenta de nuevo.'})[response?.status]||'Falló la consulta de SAC.';return;}
       const rows=Array.isArray(response.rows)?response.rows:[];
       if(!rows.length||typeof response.html!=='string'){output.textContent='Sin registros para esta serie.';details.dataset.loaded='true';return;}
-      output.textContent='';output.style.maxHeight='140px';output.style.overflow='auto';
+      output.textContent='';output.style.display='block';output.style.maxHeight='140px';output.style.overflow='auto';
       const view=document.createElement('div');output.append(view);
       lcSacTableView(view,response.html,typeof response.css==='string'?response.css:'');
       details.dataset.loaded='true';
@@ -6570,9 +6570,9 @@ container.setAttribute('data-darkreader-ignore', '');
         for(const img of tr.querySelectorAll('img')){
           const hint=(img.alt+' '+img.title+' '+img.src);
           const red=/fail|fall|error|rojo/i.test(hint)||(!/succ|exit|green|verde/i.test(hint)&&failed);
-          const path=red?'assets/status-light-red16.png':'assets/status-light-green-glow.png';
-          img.src=getAssetUrl(path)||path;img.alt=red?'Fallido':'Exitoso';img.width=20;img.height=20;
-          img.style.cssText='display:inline-block;vertical-align:middle;margin:-4px -2px -4px -2px;width:20px;height:20px';
+          const path=red?'assets/status-light-red16.png':'assets/status-light-green16.png';
+          img.src=getAssetUrl(path)||path;img.alt=red?'Fallido':'Exitoso';img.width=12;img.height=12;
+          img.style.cssText='display:inline-block;vertical-align:middle;margin:0 2px 0 0;width:12px;height:12px';
         }
       }
       let n=0;
