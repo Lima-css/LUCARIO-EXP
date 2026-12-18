@@ -4780,6 +4780,24 @@
     return /^[45][A-Z0-9]{15}$/.test(value)||/^5A[A-F0-9]{13,14}$/.test(value);
   }
 
+  function lcSacTableView(host, html, css) {
+    const shadow=host.shadowRoot||host.attachShadow({mode:'open'});
+    shadow.replaceChildren();
+    const style=document.createElement('style');style.textContent=css;
+    const tpl=document.createElement('template');tpl.innerHTML=html;
+    shadow.append(style,tpl.content);
+    for(const tr of shadow.querySelectorAll('tbody tr')){
+      const failed=/FAILED|FALLIDO|ERROR/i.test(tr.textContent);
+      for(const img of tr.querySelectorAll('img')){
+        const hint=(img.alt+' '+img.title+' '+img.src);
+        const red=/fail|fall|error|rojo/i.test(hint)||(!/succ|exit|green|verde/i.test(hint)&&failed);
+        const path='assets/status-light-'+(red?'red':'green')+'16.png';
+        img.src=getAssetUrl(path)||path;img.alt=red?'Fallido':'Exitoso';img.width=12;img.height=12;
+        img.style.cssText='display:inline-block;vertical-align:middle;margin:0 2px 0 0;width:12px;height:12px';
+      }
+    }
+  }
+
   function lcInitInlineSac(details, serial) {
     const summary=document.createElement('summary');summary.textContent='Historial SAC';
     const output=document.createElement('div');output.className='lc-inline-sac-output';output.textContent='Despliega para consultar el historial de esta ONT.';
@@ -4797,22 +4815,11 @@
       ]);clearTimeout(timer);
       if(current!==sequence)return;
       if(!response?.ok){details.dataset.loaded='false';output.textContent=({no_tab:'Abre SAC e inicia sesión en otra pestaña.',auth:'La sesión SAC no está activa.',unexpected:'No se pudo interpretar el historial de SAC.',timeout:'SAC tardó demasiado. Intenta de nuevo.'})[response?.status]||'Falló la consulta de SAC.';return;}
-      const rows=Array.isArray(response.rows)?response.rows:[];output.replaceChildren();
-      if(!rows.length){output.textContent='Sin registros para esta serie.';details.dataset.loaded='true';return;}
-      rows.forEach(item=>{
-        const entry=document.createElement('div');entry.className='lc-inline-sac-entry';
-        const status=shyNorm(item.status||'');
-        const isFailed=/^(?:failed|failure|error|fallido|fallida|rechazado|rechazada)$/.test(status);
-        const isSuccess=/^(?:success|successful|exito|exitoso|exitosa|completado|completada|correcto|correcta)$/.test(status);
-        if(isFailed||isSuccess){
-          const light=document.createElement('img'),path=`assets/status-light-${isFailed?'red':'green'}16.png`;
-          light.src=getAssetUrl(path)||path;light.alt=isFailed?'Fallido':'Exitoso';light.className='lc-inline-sac-light';
-          light.width=16;light.height=16;entry.append(light);
-        }
-        const text=document.createElement('div');text.className='lc-inline-sac-text';
-        const action=document.createElement('strong');action.textContent=item.action||'Acción sin descripción';text.append(action);
-        const meta=document.createElement('span');meta.textContent=[item.date,item.status].filter(Boolean).join(' · ');text.append(meta);entry.append(text);output.append(entry);
-      });
+      const rows=Array.isArray(response.rows)?response.rows:[];
+      if(!rows.length||typeof response.html!=='string'){output.textContent='Sin registros para esta serie.';details.dataset.loaded='true';return;}
+      output.textContent='';output.style.maxHeight='140px';output.style.overflow='auto';
+      const view=document.createElement('div');output.append(view);
+      lcSacTableView(view,response.html,typeof response.css==='string'?response.css:'');
       details.dataset.loaded='true';
     };
     details.addEventListener('toggle',()=>{if(details.open)run();else ++sequence;});
@@ -5566,10 +5573,9 @@ container.setAttribute('data-darkreader-ignore', '');
         </form>
 
         <form id="lc-sac-panel" popover="manual" role="dialog" aria-labelledby="lc-sac-title">
-          <header class="lc-sac-handle" id="lc-sac-handle" title="Arrastra para mover el panel">
+          <header class="lc-sac-handle" id="lc-sac-handle">
             <img class="lc-sac-emblem" src="${imgChibi}" alt="" draggable="false">
             <div class="lc-sac-heading"><small>Lucario EXP</small><strong id="lc-sac-title">Historial SAC</strong></div>
-            <span class="lc-sac-grip" aria-hidden="true">⋮⋮</span>
             <button type="button" id="lc-sac-close" aria-label="Cerrar SAC" title="Cerrar SAC">×</button>
           </header>
           <div class="lc-sac-body">
@@ -5579,9 +5585,8 @@ container.setAttribute('data-darkreader-ignore', '');
             <input id="lc-sac-serial" class="lc-auth-input" placeholder="Escribe o pega la serie" autocomplete="off" spellcheck="false" maxlength="35" aria-describedby="lc-sac-status">
             <div class="lc-sac-search-actions"><button type="submit" id="lc-sac-search">Consultar</button><button type="button" id="lc-sac-clear">Limpiar</button></div>
             <button type="button" id="lc-sac-scan" class="lc-sac-scan">🎯 Escanear ONT</button>
-            <div id="lc-sac-filter-wrap" hidden><label for="lc-sac-filter">Filtrar historial</label><input id="lc-sac-filter" class="lc-auth-input" type="search" placeholder="Acción, fecha o estado" autocomplete="off"></div>
             <p id="lc-sac-status" role="status">Introduce una serie ONT.</p>
-            <div class="lc-sac-scroll"><table id="lc-sac-table" hidden><thead><tr><th scope="col">Acción</th><th scope="col">Fecha</th></tr></thead><tbody id="lc-sac-body"></tbody></table></div>
+            <div class="lc-sac-scroll" id="lc-sac-table-wrap" hidden><div id="lc-sac-view"></div></div>
           </div>
         </form>
 
@@ -6468,85 +6473,50 @@ container.setAttribute('data-darkreader-ignore', '');
       f.lcLocalTemplate=e.target.value||null;f.updated=Date.now();
       tplAutoFill(f);shySave();shyRender();
     };
-    const panel=id('lc-sac-panel'), toggle=id('lc-sac-toggle'), serial=id('lc-sac-serial'), filter=id('lc-sac-filter'), submit=id('lc-sac-search'), clearButton=id('lc-sac-clear'), scanButton=id('lc-sac-scan');
-    let rows=[], sequence=0, position=null, drag=null;
+    const panel=id('lc-sac-panel'), toggle=id('lc-sac-toggle'), serial=id('lc-sac-serial'), submit=id('lc-sac-search'), clearButton=id('lc-sac-clear'), scanButton=id('lc-sac-scan');
+    let rows=[], tableHtml='', cssText='', sequence=0;
     const sacStatus=(message,state='idle')=>{panel.dataset.status=state;lcShowStatus('lc-sac-status',message);};
-    const place=(x,y)=>{
-      const maxX=Math.max(4,innerWidth-panel.offsetWidth-4),maxY=Math.max(4,innerHeight-panel.offsetHeight-4);
-      position={x:Math.min(maxX,Math.max(4,x)),y:Math.min(maxY,Math.max(4,y))};
-      panel.style.left=position.x+'px';panel.style.top=position.y+'px';
-    };
-    const reclamp=()=>{if(position&&panel.matches(':popover-open')&&!drag)place(position.x,position.y);};
-    const handle=id('lc-sac-handle');
-    handle.onpointerdown=e=>{
-      if(e.button!==0||!e.isPrimary||e.target.closest('button')||!position)return;
-      drag={id:e.pointerId,dx:e.clientX-position.x,dy:e.clientY-position.y};handle.setPointerCapture(e.pointerId);
-    };
-    handle.onpointermove=e=>{if(drag?.id===e.pointerId)place(e.clientX-drag.dx,e.clientY-drag.dy);};
-    handle.onlostpointercapture=()=>{drag=null;reclamp();};
-    handle.onpointercancel=()=>{drag=null;reclamp();};
-    window.addEventListener('resize',reclamp,{passive:true});
-    if(typeof ResizeObserver!=='undefined')new ResizeObserver(reclamp).observe(panel);
+    const pinBottomLeft=()=>{panel.style.left='8px';panel.style.top='auto';panel.style.bottom='8px';};
     const normalizeSacSerial=lcSacNormalizeSerial;
     serial.oninput=()=>{const value=normalizeSacSerial(serial.value);if(serial.value!==value)serial.value=value;};
     scanButton.onclick=()=>lcOpenOcr(serial,'Serie',null,scanButton,true);
-    const close=()=>{++sequence;drag=null;panel.hidePopover();toggle.setAttribute('aria-expanded','false');serial.value='';filter.value='';rows=[];paint();submit.disabled=false;sacStatus('Introduce una serie ONT.');toggle.focus();};
+    const close=()=>{++sequence;panel.hidePopover();toggle.setAttribute('aria-expanded','false');serial.value='';rows=[];paint();submit.disabled=false;sacStatus('Introduce una serie ONT.');toggle.focus();};
     const paint=()=>{
-      const body=id('lc-sac-body'), q=shyNorm(filter.value);body.replaceChildren();
-      for(const r of rows.filter(x=>shyNorm([x.date,x.action,x.status].join(' ')).includes(q))){
-        const tr=body.insertRow();
-        const action=tr.insertCell();
-        const entry=document.createElement('span');
-        entry.className='lc-sac-action';
-        action.append(entry);
-        const status=String(r.status||'').trim();
-        const key=shyNorm(status);
-        let color,label;
-        if(/^(?:failed|failure|error|fallido|fallida|rechazado|rechazada)$/.test(key)){
-          color='red';label='Fallido';
-        }else if(/^(?:success|successful|exito|exitoso|exitosa|completado|completada|correcto|correcta)$/.test(key)){
-          color='green';label='Exitoso';
+      const wrap=id('lc-sac-table-wrap'), view=id('lc-sac-view'), q='';
+      const shadow=view.shadowRoot||view.attachShadow({mode:'open'});
+      shadow.replaceChildren();
+      if(!rows.length||!tableHtml){wrap.hidden=true;return 0;}
+      const style=document.createElement('style');style.textContent=cssText;
+      const tpl=document.createElement('template');tpl.innerHTML=tableHtml;
+      shadow.append(style,tpl.content);
+      for(const tr of shadow.querySelectorAll('tbody tr')){
+        const failed=/FAILED|FALLIDO|ERROR/i.test(tr.textContent);
+        for(const img of tr.querySelectorAll('img')){
+          const hint=(img.alt+' '+img.title+' '+img.src);
+          const red=/fail|fall|error|rojo/i.test(hint)||(!/succ|exit|green|verde/i.test(hint)&&failed);
+          const path='assets/status-light-'+(red?'red':'green')+'16.png';
+          img.src=getAssetUrl(path)||path;img.alt=red?'Fallido':'Exitoso';img.width=12;img.height=12;
+          img.style.cssText='display:inline-block;vertical-align:middle;margin:0 2px 0 0;width:12px;height:12px';
         }
-        if(color){
-          const light=document.createElement('img');
-          const path='assets/status-light-'+color+'16.png';
-          light.src=getAssetUrl(path)||path;
-          light.className='lc-sac-state-light';
-          light.width=16;
-          light.height=16;
-          light.alt=label;
-          entry.append(light);
-        }else{
-          const badge=document.createElement('span');
-          badge.className='lc-sac-badge';
-          badge.textContent=status||'—';
-          entry.append(badge);
-        }
-        const name=document.createElement('span');
-        name.className='lc-sac-action-text';
-        name.textContent=r.action||'—';
-        entry.append(name);
-        tr.insertCell().textContent=r.date||'—';
       }
-      id('lc-sac-table').hidden=!body.rows.length;
-      id('lc-sac-filter-wrap').hidden=!rows.length;
-      return body.rows.length;
+      let n=0;
+      for(const tr of shadow.querySelectorAll('tbody tr')){const show=!q||shyNorm(tr.textContent).includes(q);tr.style.display=show?'':'none';if(show)n++;}
+      wrap.hidden=false;
+      return n;
     };
-    clearButton.onclick=()=>{++sequence;serial.value='';filter.value='';rows=[];paint();submit.disabled=false;sacStatus('Introduce una serie ONT.');serial.focus();};
+    clearButton.onclick=()=>{++sequence;serial.value='';rows=[];paint();submit.disabled=false;sacStatus('Introduce una serie ONT.');serial.focus();};
     toggle.onclick=()=>{
       if(panel.matches(':popover-open')){close();return;}
       if(isDisabledInThisTab)return;
       panel.showPopover();
-      const a=(toggle.closest('.lc-tool-row') || toggle).getBoundingClientRect();
-      place(position?.x??a.left-panel.offsetWidth-8,position?.y??a.top);
+      pinBottomLeft();
       toggle.setAttribute('aria-expanded','true');serial.focus();
     };
     id('lc-sac-close').onclick=close;panel.onkeydown=e=>{e.stopPropagation();if(e.key==='Escape'){e.preventDefault();close();}};
-    filter.oninput=()=>{const n=paint();if(rows.length)sacStatus(n?n+' de '+rows.length+' registros':'Ningún registro coincide con el filtro.',n?'ready':'empty');};
     panel.onsubmit=async e=>{
       e.preventDefault();if(submit.disabled||isDisabledInThisTab)return;
       const value=normalizeSacSerial(serial.value);
-      rows=[];filter.value='';paint();
+      rows=[];paint();
       if(!lcSacIsOntSerial(value)){sacStatus(value.length<15?'La serie ONT está incompleta.':'La serie debe tener 16 caracteres (algunas ZTE usan 15) e iniciar con 4 o 5.','error');return;}
       serial.value=value;submit.disabled=true;const q=++sequence;sacStatus('Consultando historial…','loading');
       let timer;
@@ -6557,7 +6527,7 @@ container.setAttribute('data-darkreader-ignore', '');
       clearTimeout(timer);
       if(q!==sequence)return;submit.disabled=false;
       if(!response?.ok){sacStatus(({no_tab:'Abre SAC e inicia sesión en otra pestaña de Edge.',auth:'La sesión de SAC no está activa.',unexpected:'No encontré una tabla de historial reconocible en SAC.',timeout:'SAC tardó demasiado. Revisa que la pestaña siga abierta e intenta otra vez.'})[response?.status]||'No se pudo consultar SAC en esta sesión.','error');return;}
-      rows=Array.isArray(response.rows)?response.rows:[];paint();sacStatus(rows.length?rows.length+' registros · hasta 25 resultados':'Sin registros para esa serie.',rows.length?'ready':'empty');
+      tableHtml=typeof response.html==='string'?response.html:'';cssText=typeof response.css==='string'?response.css:'';rows=Array.isArray(response.rows)?response.rows:[];paint();sacStatus(rows.length?rows.length+' registros · hasta 25 resultados':'Sin registros para esa serie.',rows.length?'ready':'empty');
     };
   }
 
