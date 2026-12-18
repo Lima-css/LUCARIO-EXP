@@ -6400,7 +6400,7 @@ container.setAttribute('data-darkreader-ignore', '');
           restore.append(add);optionalGroups.set(optional,{group,add});
         }
         const box=document.createElement('div');box.id='lc-tpl-gear-'+index+(/retirar/i.test(label)?'-remove':'');
-        if(['activacion','plan','reenvio'].includes(key)&&!/retirar/i.test(label))box.dataset.layout='plantillas';
+        if(['activacion','plan','reenvio','traslado','traslado_interno'].includes(key)&&!/retirar/i.test(label))box.dataset.layout='plantillas';
         box.dataset.addLabel=/retirar/i.test(label)?'+ Agregar retiro':/instalar/i.test(label)?'+ Agregar instalación':'+ Agregar equipo';group.append(box);host.append(group);
         const list=authEquipmentList(box,catalog,true,true);list.reset();
         const rows=()=>[...box.querySelectorAll('.lc-auth-equipment-row')];
