@@ -4208,7 +4208,6 @@
     if (/cambio\s+de\s+equipo/.test(intent)) return 'equipo';
     if (/traslado\s+interno/.test(intent)) return 'traslado_interno';
     if (/traslado\s+externo|traslado/.test(intent)) return 'traslado';
-    if (/registro\s+(?:de\s+)?equipo/.test(intent)) return 'registro';
     if (/(?:generar|generacion)(?:\s+de)?(?:\s+sot)?\s+(?:mantto|manto|mantenimiento)/.test(intent)) return 'mantto';
     if (/derivacion\s+(?:a\s+)?pext|derivacion\s+a\s+planta\s+externa/.test(intent)) {
       const tech = tplTech(servicio, sub, full);
@@ -5936,7 +5935,6 @@ container.setAttribute('data-darkreader-ignore', '');
       if(!key&&/\b(?:instalacion|activacion)\b/.test(servicio))key='activacion';
       if(!key&&/\breenvio\b/.test(servicio))key='reenvio';
     }
-    if(!key&&/\bregistro(?: de)? equipo\b/.test(sub+' '+servicio))key='registro';
     if(key==='pext_ftth'||key==='pext_hfc'){
       const detail=String(context||'').match(/^\s*(?:Detalle|Tipo de derivaci[oó]n)[ \t]*:[ \t]*([^\r\n]+)/im);
       const choice=shyNorm(detail?.[1]||servicio);
