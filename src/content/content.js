@@ -159,6 +159,7 @@
   // ==========================================================================
   let isDisabledInThisTab = sessionStorage.getItem('lucario_tab_disabled') === 'true';
   let isMinimizedToCube = localStorage.getItem('lucario_minimized') === 'true';
+  let cubeTransitioning = false;
   let manualObserver = null;
   let inboxArrivalObserver = null;
 
@@ -2762,8 +2763,18 @@
   function updateCubeStatusUI() {
     const cubeDot = document.getElementById('lc-cube-dot');
     if (cubeDot) {
-      cubeDot.className = `lc-cube-dot ${isScanningQueue && !isDisabledInThisTab ? 'active' : 'paused'}`;
+      cubeDot.className = `lc-cube-dot ${isDisabledInThisTab ? 'disabled' : isScanningQueue ? 'active' : 'paused'}`;
     }
+  }
+
+  function updateDisableTabUI() {
+    const btn = document.getElementById('lc-btn-disable-tab');
+    if (btn) {
+      btn.textContent = isDisabledInThisTab ? 'No activo' : 'Activo';
+      btn.classList.toggle('is-off', isDisabledInThisTab);
+      btn.setAttribute('aria-pressed', String(isDisabledInThisTab));
+    }
+    updateCubeStatusUI();
   }
 
   function updateGreetingPauseUI() {
@@ -3016,6 +3027,7 @@
 
     const container = document.getElementById('lucario-container');
     if (!container) return;
+    const before = container.getBoundingClientRect();
 
     if (isMinimizedToCube) {
       container.classList.add('lc-cube-mode');
@@ -3023,7 +3035,21 @@
       container.classList.remove('lc-cube-mode');
     }
     // La anchura cambia al minimizar/restaurar: volver a limitar posición.
-    requestAnimationFrame(() => clampWidgetToViewport(container));
+    requestAnimationFrame(() => {
+      if (isMinimizedToCube && before.width) {
+        // El cubo queda en el mismo lado y altura donde estaba el widget.
+        const onRight = before.left + before.width / 2 > window.innerWidth / 2;
+        container.dataset.anchor = 'bottom';
+        container.style.top = 'auto';
+        container.style.right = 'auto';
+        container.style.left = `${onRight ? before.right - 52 : before.left}px`;
+        container.style.bottom = `${window.innerHeight - before.bottom}px`;
+        cubeTransitioning = before.width > 60; // solo hay transición si venía del widget abierto
+        return;
+      }
+      cubeTransitioning = false;
+      clampWidgetToViewport(container);
+    });
     updateCubeStatusUI();
   }
 
@@ -3035,23 +3061,20 @@
     sessionStorage.setItem('lucario_tab_disabled', disabled ? 'true' : 'false');
 
     const mainWidget = document.getElementById('lucario-container');
-    const miniPill = document.getElementById('lucario-disabled-pill');
 
     if (disabled) {
       lcStopOcr();
       stopScannerIfRunning();
       if (manualObserver) manualObserver.disconnect();
-      if (mainWidget) mainWidget.style.display = 'none';
-      if (miniPill) miniPill.style.display = 'flex';
+      updateDisableTabUI();
       showToast("No activo en esta pestaña", "warning");
     } else {
-      if (miniPill) miniPill.style.display = 'none';
       if (mainWidget) mainWidget.style.display = 'block';
       startManualTicketMonitor();
       if (!isScanningQueue) {
         toggleScanner();
       }
-      updateCubeStatusUI();
+      updateDisableTabUI();
       showToast("Activo en esta pestaña (Auto-atención 2° plano activa)", "success");
     }
   }
@@ -3094,12 +3117,52 @@
     const width = Math.min(rect.width, viewportW - Math.min(margin * 2, viewportW));
     const height = Math.min(rect.height, viewportH - Math.min(margin * 2, viewportH));
     const left = Math.max(margin, Math.min(viewportW - width - margin, rect.left));
-    const bottom = Math.max(margin, Math.min(viewportH - height - margin, viewportH - rect.bottom));
-    widgetEl.style.top = 'auto';
     widgetEl.style.right = 'auto';
     widgetEl.style.left = `${left}px`;
+    if (widgetEl.dataset.anchor === 'top') {
+      // Esquina superior: el widget crece hacia abajo.
+      const top = Math.max(margin, Math.min(viewportH - height - margin, rect.top));
+      widgetEl.style.bottom = 'auto';
+      widgetEl.style.top = `${top}px`;
+      widgetEl.style.setProperty('--lc-safe-bottom', `${margin}px`);
+      return;
+    }
+    const bottom = Math.max(margin, Math.min(viewportH - height - margin, viewportH - rect.bottom));
+    widgetEl.style.top = 'auto';
     widgetEl.style.bottom = `${bottom}px`;
     widgetEl.style.setProperty('--lc-safe-bottom', `${bottom}px`);
+  }
+
+  // Solo dos esquinas válidas: abajo-izquierda y abajo-derecha.
+  function snapWidgetToCorner(widgetEl) {
+    if (!widgetEl || widgetEl.style.display === 'none') return;
+    const margin = LC_VIEWPORT_MARGIN;
+    const rect = widgetEl.getBoundingClientRect();
+    const w = rect.width, h = rect.height;
+    const cx = rect.left + w / 2, cy = rect.top + h / 2;
+    const rightX = Math.max(margin, window.innerWidth - w - margin);
+    const corners = [
+      { left: margin, top: null, bottom: margin, anchor: 'bottom' },        // abajo izquierda
+      { left: rightX, top: null, bottom: margin, anchor: 'bottom' },        // abajo derecha
+    ];
+    const dist = c => {
+      const px = c.left + w / 2;
+      const py = c.anchor === 'top' ? c.top + h / 2 : window.innerHeight - c.bottom - h / 2;
+      return Math.hypot(cx - px, cy - py);
+    };
+    const best = corners.reduce((a, c) => (dist(c) < dist(a) ? c : a));
+    widgetEl.dataset.anchor = best.anchor;
+    widgetEl.style.right = 'auto';
+    widgetEl.style.left = `${best.left}px`;
+    if (best.anchor === 'top') {
+      widgetEl.style.bottom = 'auto';
+      widgetEl.style.top = `${best.top}px`;
+      widgetEl.style.setProperty('--lc-safe-bottom', `${margin}px`);
+    } else {
+      widgetEl.style.top = 'auto';
+      widgetEl.style.bottom = `${best.bottom}px`;
+      widgetEl.style.setProperty('--lc-safe-bottom', `${best.bottom}px`);
+    }
   }
 
   function makeWidgetDraggable(widgetEl, handleEl, onClickWithoutDrag = null) {
@@ -3125,6 +3188,8 @@
       const left = Math.max(margin, Math.min(window.innerWidth - width - margin, startLeft + dx));
       const top = Math.max(margin, Math.min(window.innerHeight - height - margin, startTop + dy));
       const bottom = window.innerHeight - top - height;
+      widgetEl.dataset.anchor = 'bottom';
+      widgetEl.style.top = 'auto';
       widgetEl.style.left = `${left}px`;
       widgetEl.style.bottom = `${bottom}px`;
       widgetEl.style.setProperty('--lc-safe-bottom', `${bottom}px`);
@@ -3132,7 +3197,8 @@
     document.addEventListener('mouseup', () => {
       if (!dragging) return;
       dragging = false;
-      clampWidgetToViewport(widgetEl);
+      if (moved) snapWidgetToCorner(widgetEl);
+      else clampWidgetToViewport(widgetEl);
       widgetEl.style.transition = 'width 0.18s ease, height 0.18s ease, box-shadow 0.2s ease';
       if (!moved && typeof onClickWithoutDrag === 'function') onClickWithoutDrag();
     });
@@ -4791,9 +4857,9 @@
       for(const img of tr.querySelectorAll('img')){
         const hint=(img.alt+' '+img.title+' '+img.src);
         const red=/fail|fall|error|rojo/i.test(hint)||(!/succ|exit|green|verde/i.test(hint)&&failed);
-        const path='assets/status-light-'+(red?'red':'green')+'16.png';
-        img.src=getAssetUrl(path)||path;img.alt=red?'Fallido':'Exitoso';img.width=12;img.height=12;
-        img.style.cssText='display:inline-block;vertical-align:middle;margin:0 2px 0 0;width:12px;height:12px';
+        const path=red?'assets/status-light-red16.png':'assets/status-light-green-glow.png';
+        img.src=getAssetUrl(path)||path;img.alt=red?'Fallido':'Exitoso';img.width=20;img.height=20;
+        img.style.cssText='display:inline-block;vertical-align:middle;margin:-4px -2px -4px -2px;width:20px;height:20px';
       }
     }
   }
@@ -5525,7 +5591,7 @@
     disabledPill.className = 'lucario-disabled-pill';
     disabledPill.title = 'Activar en esta pestaña';
     disabledPill.innerHTML = `<img class="lc-pill-img" src="${getAssetUrl('assets/lucario_gafas.png')}" alt="">No activo`;
-    disabledPill.style.display = isDisabledInThisTab ? 'flex' : 'none';
+    disabledPill.style.display = 'none';
     disabledPill.addEventListener('click', () => setTabDisabledState(false));
     document.body.appendChild(disabledPill);
 
@@ -5536,7 +5602,7 @@ container.className = `lucario-widget ${isMinimizedToCube ? 'lc-cube-mode' : ''}
 container.classList.add('darkreader-ignore');
 container.setAttribute('data-darkreader-ignore', '');
 
-    container.style.display = isDisabledInThisTab ? 'none' : 'block';
+    container.style.display = 'block';
 
     container.style.setProperty('--sh-fondo', `url("${getAssetUrl('assets/fondo.jpg')}")`);
     const imgHappy = getAssetUrl('assets/lucario_gafas.png');
@@ -5660,8 +5726,6 @@ container.setAttribute('data-darkreader-ignore', '');
             </div>
           </div>
           <section id="lc-template-assist" hidden>
-            <label class="shy-label" for="lc-template-mode">Modo de plantilla</label>
-            <select class="tpl-select" id="lc-template-mode"><option value="simple">Solo plantilla</option><option value="fields">Autocompletado</option></select>
             <div id="lc-template-fallback-wrap"><label class="shy-label" for="lc-template-fallback">Plantilla / motivo</label><select class="tpl-select" id="lc-template-fallback"><option value="">Usar motivo detectado automáticamente</option></select><small class="lc-template-detected" id="lc-template-detected" aria-live="polite"></small></div>
             <div id="lc-template-fields" hidden></div>
           </section>
@@ -5767,8 +5831,9 @@ container.setAttribute('data-darkreader-ignore', '');
     });
 
     disableTabBtn.addEventListener('click', () => {
-      setTabDisabledState(true);
+      setTabDisabledState(!isDisabledInThisTab);
     });
+    updateDisableTabUI();
 
     makeWidgetDraggable(container, dragHandle);
     makeWidgetDraggable(container, miniCube, () => {
@@ -5777,7 +5842,12 @@ container.setAttribute('data-darkreader-ignore', '');
 
     // Un formulario más alto nunca empuja la cabecera fuera de la pantalla.
     // ResizeObserver observa solo el contenedor: no usa mutaciones del contenido.
-    const keepWidgetVisible = () => clampWidgetToViewport(container);
+    const keepWidgetVisible = () => { if (!cubeTransitioning) clampWidgetToViewport(container); };
+    container.addEventListener('transitionend', e => {
+      if (e.target !== container || e.propertyName !== 'width') return;
+      cubeTransitioning = false;
+      clampWidgetToViewport(container);
+    });
     window.addEventListener('resize', keepWidgetVisible, { passive: true });
     if (typeof ResizeObserver !== 'undefined') {
       const widgetSizeObserver = new ResizeObserver(keepWidgetVisible);
@@ -5850,7 +5920,7 @@ container.setAttribute('data-darkreader-ignore', '');
   }
 
   // Plantillas: una sola resolución de gestión para ambos modos.
-  const lcModes = { mode:'simple', rendered:'', entries:[] };
+  const lcModes = { mode:'fields', rendered:'', entries:[] };
   let lcOcrJob = null;
   // Último resultado del OCR (texto reconocido, tecnología, serie y modelo). Solo uso interno: no se muestra.
   let lcOcrLast = null;
@@ -6189,8 +6259,6 @@ container.setAttribute('data-darkreader-ignore', '');
     }
     const defaultPick=Object.hasOwn(TPL_DEFAULTS,auto||'')?auto:(auto?.startsWith('pext_')&&f.pextType?f.pextType:'');
     if(document.activeElement!==pick)pick.value=f.lcLocalTemplate||defaultPick;
-    const mode=document.getElementById('lc-template-mode');
-    if(document.activeElement!==mode)mode.value=lcModes.mode;
     const key=tplResolvedKey(f);
     const fieldsOn=Boolean(key&&lcModes.mode==='fields');host.hidden=!fieldsOn;
     lcSimpleAutRender(f,key);
@@ -6463,7 +6531,6 @@ container.setAttribute('data-darkreader-ignore', '');
   function lcInitTools() {
     const id=(x)=>document.getElementById(x);
     const locate=()=>{const key=lcCurrentTicket();return key?shyEnsureForm(key):null;};
-    id('lc-template-mode').onchange=e=>{lcModes.mode=e.target.value==='fields'?'fields':'simple';shyRender();};
     id('lc-toa-equipment-prepare').onclick=lcPrepareFromToa;
     id('lc-template-fallback').onchange=e=>{
       const f=locate();if(!lcCanEditFields(f))return;
@@ -6476,7 +6543,16 @@ container.setAttribute('data-darkreader-ignore', '');
     const panel=id('lc-sac-panel'), toggle=id('lc-sac-toggle'), serial=id('lc-sac-serial'), submit=id('lc-sac-search'), clearButton=id('lc-sac-clear'), scanButton=id('lc-sac-scan');
     let rows=[], tableHtml='', cssText='', sequence=0;
     const sacStatus=(message,state='idle')=>{panel.dataset.status=state;lcShowStatus('lc-sac-status',message);};
-    const pinBottomLeft=()=>{panel.style.left='8px';panel.style.top='auto';panel.style.bottom='8px';};
+    // Abajo a la izquierda; si el widget de Lucario está a la izquierda, SAC va a la derecha.
+    const pinBottomLeft=()=>{
+      const widget=document.getElementById('lucario-container');
+      const r=widget?.getBoundingClientRect();
+      const widgetOnLeft=Boolean(r&&r.width&&r.left+r.width/2<=window.innerWidth/2);
+      panel.style.top='auto';
+      panel.style.bottom='8px';
+      panel.style.left=widgetOnLeft?'auto':'8px';
+      panel.style.right=widgetOnLeft?'8px':'auto';
+    };
     const normalizeSacSerial=lcSacNormalizeSerial;
     serial.oninput=()=>{const value=normalizeSacSerial(serial.value);if(serial.value!==value)serial.value=value;};
     scanButton.onclick=()=>lcOpenOcr(serial,'Serie',null,scanButton,true);
@@ -6494,9 +6570,9 @@ container.setAttribute('data-darkreader-ignore', '');
         for(const img of tr.querySelectorAll('img')){
           const hint=(img.alt+' '+img.title+' '+img.src);
           const red=/fail|fall|error|rojo/i.test(hint)||(!/succ|exit|green|verde/i.test(hint)&&failed);
-          const path='assets/status-light-'+(red?'red':'green')+'16.png';
-          img.src=getAssetUrl(path)||path;img.alt=red?'Fallido':'Exitoso';img.width=12;img.height=12;
-          img.style.cssText='display:inline-block;vertical-align:middle;margin:0 2px 0 0;width:12px;height:12px';
+          const path=red?'assets/status-light-red16.png':'assets/status-light-green-glow.png';
+          img.src=getAssetUrl(path)||path;img.alt=red?'Fallido':'Exitoso';img.width=20;img.height=20;
+          img.style.cssText='display:inline-block;vertical-align:middle;margin:-4px -2px -4px -2px;width:20px;height:20px';
         }
       }
       let n=0;
