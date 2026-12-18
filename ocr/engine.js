@@ -235,11 +235,12 @@ let textModel = '';
 if (/\bB866V2\s*[-_]?\s*H\b/.test(text)) textModel = 'B866V2-H';
 else if (/\bB866V2\b/.test(text)) textModel = 'B866V2';
 else if (/\bSEI\s*800(?:\s*AMX(?:PE)?)?\b/.test(text)) textModel = 'SEI800AMXPE';
+else if (/\bVSB\s*3918\b/.test(text)) textModel = 'VSB3918';
 else if (/\bDCX\s*525\b/.test(text)) textModel = 'DCX525';
 else if (/\bDTA\s*101\b/.test(text)) textModel = 'DTA 101';
 else if (/\bDCX\s*700\b/.test(text)) textModel = 'DCX700';
 const effModel = selectedModel || textModel;
-const explicitIptvSelected = ['B866V2-H', 'B866V2', 'SEI800AMXPE'].includes(selectedModel);
+const explicitIptvSelected = ['B866V2-H', 'B866V2', 'SEI800AMXPE', 'VSB3918'].includes(selectedModel) || textModel === 'VSB3918';
 const isHfcDeco = ['DCX525', 'DTA 101', 'DCX700'].includes(effModel) || (isPlantillaEmta && !explicitIptvSelected);
 if (isHfcDeco) {
 out.mode = 'deco_emta';
@@ -277,6 +278,13 @@ const lines = text.split(/[\r\n]+/).map(l => l.replace(/\s+/g, '')).filter(l => 
 if (lines[0]) out.serial = lines[0].startsWith('ZTE') ? lines[0] : 'Z' + lines[0];
 }
 }
+return out;
+}
+if (effModel === 'VSB3918') {
+out.mode = 'deco_vsb';
+out.model = 'VSB3918';
+const claroSn = text.match(/CLARO[\s._-]*S\/?[NI][:\s;#=-]*(SGC[0-9A-Z]{6,22})\b/) || text.match(/\b(SGC[0-9A-Z]{6,22})\b/);
+if (claroSn) out.serial = claroSn[1];
 return out;
 }
 out.mode = 'deco_gz';
