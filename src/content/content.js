@@ -6253,7 +6253,7 @@ container.setAttribute('data-darkreader-ignore', '');
     wrap.hidden=false;
     if(pick.dataset.ready!=='true'){
       pick.replaceChildren(new Option('Usar motivo detectado automáticamente',''));
-      const groups=[['Operaciones',TPL_DEFS.filter(x=>!x.key.startsWith('pext_')&&x.key!=='mantto')],['Derivaciones PEXT',TPL_DEFS.filter(x=>x.key.startsWith('pext_'))],['Mantenimiento',TPL_DEFS.filter(x=>x.key==='mantto')]];
+      const groups=[['Operaciones',TPL_DEFS.filter(x=>!x.key.startsWith('pext_')&&x.key!=='mantto'&&x.key!=='registro')],['Derivaciones PEXT',TPL_DEFS.filter(x=>x.key.startsWith('pext_'))],['Mantenimiento',TPL_DEFS.filter(x=>x.key==='mantto')]];
       for(const [name,list] of groups){const optgroup=document.createElement('optgroup');optgroup.label=name;for(const item of list)optgroup.append(new Option(item.label,item.key));pick.append(optgroup);}
       pick.dataset.ready='true';
     }
