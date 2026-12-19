@@ -26,9 +26,9 @@ function getWorker(){
  return workerPromise;
 }
 // ---- preprocessCanvasForOCR (plantillas-extension) ----
-function preprocessCanvasForOCR(sourceCanvas){
+function preprocessCanvasForOCR(sourceCanvas, binarize=false){
  const w=sourceCanvas.width,h=sourceCanvas.height;
- const scale=(w<1200&&h<1200)?Math.min(2.0,1400/Math.max(w,h)):1.0;
+ const scale=binarize?Math.min(3.0,Math.max(1.0,2400/Math.max(w,h))):((w<1200&&h<1200)?Math.min(2.0,1400/Math.max(w,h)):1.0);
  const targetW=Math.round(w*scale),targetH=Math.round(h*scale);
  const canvas=document.createElement('canvas');canvas.width=targetW;canvas.height=targetH;
  const ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -40,6 +40,15 @@ function preprocessCanvasForOCR(sourceCanvas){
   let enhanced=(gray-128)*1.3+128;
   if(enhanced<0)enhanced=0;if(enhanced>255)enhanced=255;
   d[i]=d[i+1]=d[i+2]=enhanced;
+ }
+ if(binarize){
+  // Umbral de Otsu sobre el gris ya contrastado: texto negro sobre fondo claro.
+  const n=targetW*targetH,hist=new Uint32Array(256);
+  for(let i=0;i<d.length;i+=4)hist[d[i]]++;
+  let sum=0;for(let t=0;t<256;t++)sum+=t*hist[t];
+  let sumB=0,wB=0,best=-1,thr=128;
+  for(let t=0;t<256;t++){wB+=hist[t];if(!wB)continue;const wF=n-wB;if(!wF)break;sumB+=t*hist[t];const mB=sumB/wB,mF=(sum-sumB)/wF;const between=wB*wF*(mB-mF)*(mB-mF);if(between>best){best=between;thr=t;}}
+  for(let i=0;i<d.length;i+=4){const v=d[i]>thr?255:0;d[i]=d[i+1]=d[i+2]=v;}
  }
  ctx.putImageData(imgData,0,0);
  return canvas;
@@ -226,11 +235,12 @@ let textModel = '';
 if (/\bB866V2\s*[-_]?\s*H\b/.test(text)) textModel = 'B866V2-H';
 else if (/\bB866V2\b/.test(text)) textModel = 'B866V2';
 else if (/\bSEI\s*800(?:\s*AMX(?:PE)?)?\b/.test(text)) textModel = 'SEI800AMXPE';
+else if (/\bVSB\s*3918\b/.test(text)) textModel = 'VSB3918';
 else if (/\bDCX\s*525\b/.test(text)) textModel = 'DCX525';
 else if (/\bDTA\s*101\b/.test(text)) textModel = 'DTA 101';
 else if (/\bDCX\s*700\b/.test(text)) textModel = 'DCX700';
 const effModel = selectedModel || textModel;
-const explicitIptvSelected = ['B866V2-H', 'B866V2', 'SEI800AMXPE'].includes(selectedModel);
+const explicitIptvSelected = ['B866V2-H', 'B866V2', 'SEI800AMXPE', 'VSB3918'].includes(selectedModel) || textModel === 'VSB3918';
 const isHfcDeco = ['DCX525', 'DTA 101', 'DCX700'].includes(effModel) || (isPlantillaEmta && !explicitIptvSelected);
 if (isHfcDeco) {
 out.mode = 'deco_emta';
@@ -268,6 +278,13 @@ const lines = text.split(/[\r\n]+/).map(l => l.replace(/\s+/g, '')).filter(l => 
 if (lines[0]) out.serial = lines[0].startsWith('ZTE') ? lines[0] : 'Z' + lines[0];
 }
 }
+return out;
+}
+if (effModel === 'VSB3918') {
+out.mode = 'deco_vsb';
+out.model = 'VSB3918';
+const claroSn = text.match(/CLARO[\s._-]*S\/?[NI][:\s;#=-]*(SGC[0-9A-Z]{6,22})\b/) || text.match(/\b(SGC[0-9A-Z]{6,22})\b/);
+if (claroSn) out.serial = claroSn[1];
 return out;
 }
 out.mode = 'deco_gz';
@@ -333,6 +350,11 @@ const lines = text.split(/[\r\n]+/).map(l => l.replace(/\s+/g, '')).filter(l => 
 if (lines[0]) out.serial = lines[0];
 }
 }
+}
+// Respaldo: serie de repetidor de 16 dígitos aunque la etiqueta S/N no se lea.
+if (!out.serial) {
+const digits = text.match(/(?<![0-9])([0-9]{16})(?![0-9])/);
+if (digits) out.serial = digits[1];
 }
 return out;
 }
@@ -489,6 +511,10 @@ if (err.message.includes('503')) break;
 }
 throw lastError || new Error('No se pudo completar el escaneo en la nube.');
 }
+async function recognizeLocal(canvas, binarize) {
+ const res = await (await getWorker()).recognize(preprocessCanvasForOCR(canvas, binarize));
+ return (res && res.data && res.data.text) ? res.data.text : "";
+}
 async function recognizeCanvasText(canvas, cloudKey) {
  if (cloudKey) {
   try { return await processCloudOCRSimple(canvas, cloudKey); }
@@ -521,7 +547,20 @@ function toLucario(x,rawText){
  }
  return null;
 }
-async function scanMessage({kind,mime,base64,equipmentType='',ocrSpaceKey=''}){
+// Regla exclusiva de Plume: lee SN (serie) y MAC del mismo texto.
+function plumeFromText(raw){
+ const up=String(raw||'').toUpperCase();
+ let serial='';
+ const sn=up.match(/S\s*\/?\s*N[:\s;#=-]*([0-9]{12,20})\b/);
+ if(sn) serial=sn[1];
+ else {const d=up.match(/(?<![0-9])([0-9]{16})(?![0-9])/); if(d) serial=d[1];}
+ let mac='';
+ const lab=up.match(/\bMAC\b[^0-9A-Z\r\n]{0,6}((?:[0-9OA-F][:.\- ]?){11}[0-9OA-F])\b/);
+ if(lab) mac=lab[1].replace(/O/g,'0').replace(/[^0-9A-F]/g,'');
+ if(mac.length!==12){ mac=''; for(const tok of up.split(/[^0-9A-Z]+/)){const c=tok.replace(/O/g,'0'); if(c.length===12&&/^[0-9A-F]{12}$/.test(c)&&/\d/.test(c)&&/[A-F]/.test(c)){mac=c;break;}} }
+ return {serial,mac};
+}
+async function scanMessage({kind,mime,base64,equipmentType='',ocrSpaceKey='',plume=false}){
  if(busy)return {ok:false};
  busy=true;let bitmap=null;const t0=performance.now();let ocrMs=0;
  const done=r=>({...r,ocrMs:Math.round(ocrMs),totalMs:Math.round(performance.now()-t0)});
@@ -534,15 +573,34 @@ async function scanMessage({kind,mime,base64,equipmentType='',ocrSpaceKey=''}){
   const source=document.createElement('canvas');source.width=bitmap.width;source.height=bitmap.height;
   source.getContext('2d').drawImage(bitmap,0,0);
   const t1=performance.now();
-  const rawText=((await recognizeCanvasText(source,/^[A-Za-z0-9]{8,40}$/.test(String(ocrSpaceKey))?String(ocrSpaceKey):''))||'').trim();
-  ocrMs=performance.now()-t1;
+  const cloudKey=/^[A-Za-z0-9]{8,40}$/.test(String(ocrSpaceKey))?String(ocrSpaceKey):'';
   const t=String(equipmentType||'').toUpperCase();
   CURRENT_TECH=t==='EMTA'||t==='DECO HFC'?'hfc':t==='ONT'?'ftth':'';
   const target=targetFor(kind,t);
   // kind MAC sin tipo: se trata como EMTA (la C MAC solo existe en EMTA).
   if(kind==='MAC'&&target.kind==='auto'){target.kind='main';CURRENT_TECH='hfc';}
-  const result=toLucario(resolveTargetedExtraction(target,rawText,true),rawText);
-  return done(result||{ok:false,rawText});
+  // Varias pasadas locales (gris y binarizado): gana la que da el valor más largo.
+  // Nube primero (si hay clave); si no da valor, cae a las pasadas locales.
+  const passes=cloudKey?['cloud','gray','otsu']:['gray','otsu'];
+  let best=null,bestRaw='',bestLen=-1;
+  for(const pass of passes){
+   let text='';
+   try{text=pass==='cloud'?await processCloudOCRSimple(source,cloudKey):await recognizeLocal(source,pass==='otsu');}catch{text='';}
+   text=(text||'').trim();
+   if(plume){
+    const p=plumeFromText(text);
+    const score=(p.serial?p.serial.length:0)+(p.mac?12:0);
+    if(score>bestLen||!best){best=p.serial?{ok:true,kind:'Serie',value:p.serial,equipmentType:'REPETIDOR',mac:p.mac,rawText:text}:{ok:false,rawText:text,mac:p.mac};bestRaw=text;bestLen=score;}
+    if(pass==='cloud'&&p.serial&&p.mac)break;
+    continue;
+   }
+   const res=toLucario(resolveTargetedExtraction(target,text,true),text);
+   const len=res&&res.value?String(res.value).length:0;
+   if(len>bestLen||(!best&&res)){best=res;bestRaw=text;bestLen=len;}
+   if(pass==='cloud'&&len>0)break;
+  }
+  ocrMs=performance.now()-t1;
+  return done(best||{ok:false,rawText:bestRaw});
  }catch{return {ok:false};}
  finally{bitmap?.close?.();busy=false;}
 }

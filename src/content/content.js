@@ -159,6 +159,7 @@
   // ==========================================================================
   let isDisabledInThisTab = sessionStorage.getItem('lucario_tab_disabled') === 'true';
   let isMinimizedToCube = localStorage.getItem('lucario_minimized') === 'true';
+  let cubeTransitioning = false;
   let manualObserver = null;
   let inboxArrivalObserver = null;
 
@@ -2762,8 +2763,18 @@
   function updateCubeStatusUI() {
     const cubeDot = document.getElementById('lc-cube-dot');
     if (cubeDot) {
-      cubeDot.className = `lc-cube-dot ${isScanningQueue && !isDisabledInThisTab ? 'active' : 'paused'}`;
+      cubeDot.className = `lc-cube-dot ${isDisabledInThisTab ? 'disabled' : isScanningQueue ? 'active' : 'paused'}`;
     }
+  }
+
+  function updateDisableTabUI() {
+    const btn = document.getElementById('lc-btn-disable-tab');
+    if (btn) {
+      btn.textContent = isDisabledInThisTab ? 'No activo' : 'Activo';
+      btn.classList.toggle('is-off', isDisabledInThisTab);
+      btn.setAttribute('aria-pressed', String(isDisabledInThisTab));
+    }
+    updateCubeStatusUI();
   }
 
   function updateGreetingPauseUI() {
@@ -3016,6 +3027,7 @@
 
     const container = document.getElementById('lucario-container');
     if (!container) return;
+    const before = container.getBoundingClientRect();
 
     if (isMinimizedToCube) {
       container.classList.add('lc-cube-mode');
@@ -3023,7 +3035,21 @@
       container.classList.remove('lc-cube-mode');
     }
     // La anchura cambia al minimizar/restaurar: volver a limitar posición.
-    requestAnimationFrame(() => clampWidgetToViewport(container));
+    requestAnimationFrame(() => {
+      if (isMinimizedToCube && before.width) {
+        // El cubo queda en el mismo lado y altura donde estaba el widget.
+        const onRight = before.left + before.width / 2 > window.innerWidth / 2;
+        container.dataset.anchor = 'bottom';
+        container.style.top = 'auto';
+        container.style.right = 'auto';
+        container.style.left = `${onRight ? before.right - 52 : before.left}px`;
+        container.style.bottom = `${window.innerHeight - before.bottom}px`;
+        cubeTransitioning = before.width > 60; // solo hay transición si venía del widget abierto
+        return;
+      }
+      cubeTransitioning = false;
+      clampWidgetToViewport(container);
+    });
     updateCubeStatusUI();
   }
 
@@ -3035,23 +3061,20 @@
     sessionStorage.setItem('lucario_tab_disabled', disabled ? 'true' : 'false');
 
     const mainWidget = document.getElementById('lucario-container');
-    const miniPill = document.getElementById('lucario-disabled-pill');
 
     if (disabled) {
       lcStopOcr();
       stopScannerIfRunning();
       if (manualObserver) manualObserver.disconnect();
-      if (mainWidget) mainWidget.style.display = 'none';
-      if (miniPill) miniPill.style.display = 'flex';
+      updateDisableTabUI();
       showToast("No activo en esta pestaña", "warning");
     } else {
-      if (miniPill) miniPill.style.display = 'none';
       if (mainWidget) mainWidget.style.display = 'block';
       startManualTicketMonitor();
       if (!isScanningQueue) {
         toggleScanner();
       }
-      updateCubeStatusUI();
+      updateDisableTabUI();
       showToast("Activo en esta pestaña (Auto-atención 2° plano activa)", "success");
     }
   }
@@ -3094,12 +3117,52 @@
     const width = Math.min(rect.width, viewportW - Math.min(margin * 2, viewportW));
     const height = Math.min(rect.height, viewportH - Math.min(margin * 2, viewportH));
     const left = Math.max(margin, Math.min(viewportW - width - margin, rect.left));
-    const bottom = Math.max(margin, Math.min(viewportH - height - margin, viewportH - rect.bottom));
-    widgetEl.style.top = 'auto';
     widgetEl.style.right = 'auto';
     widgetEl.style.left = `${left}px`;
+    if (widgetEl.dataset.anchor === 'top') {
+      // Esquina superior: el widget crece hacia abajo.
+      const top = Math.max(margin, Math.min(viewportH - height - margin, rect.top));
+      widgetEl.style.bottom = 'auto';
+      widgetEl.style.top = `${top}px`;
+      widgetEl.style.setProperty('--lc-safe-bottom', `${margin}px`);
+      return;
+    }
+    const bottom = Math.max(margin, Math.min(viewportH - height - margin, viewportH - rect.bottom));
+    widgetEl.style.top = 'auto';
     widgetEl.style.bottom = `${bottom}px`;
     widgetEl.style.setProperty('--lc-safe-bottom', `${bottom}px`);
+  }
+
+  // Solo dos esquinas válidas: abajo-izquierda y abajo-derecha.
+  function snapWidgetToCorner(widgetEl) {
+    if (!widgetEl || widgetEl.style.display === 'none') return;
+    const margin = LC_VIEWPORT_MARGIN;
+    const rect = widgetEl.getBoundingClientRect();
+    const w = rect.width, h = rect.height;
+    const cx = rect.left + w / 2, cy = rect.top + h / 2;
+    const rightX = Math.max(margin, window.innerWidth - w - margin);
+    const corners = [
+      { left: margin, top: null, bottom: margin, anchor: 'bottom' },        // abajo izquierda
+      { left: rightX, top: null, bottom: margin, anchor: 'bottom' },        // abajo derecha
+    ];
+    const dist = c => {
+      const px = c.left + w / 2;
+      const py = c.anchor === 'top' ? c.top + h / 2 : window.innerHeight - c.bottom - h / 2;
+      return Math.hypot(cx - px, cy - py);
+    };
+    const best = corners.reduce((a, c) => (dist(c) < dist(a) ? c : a));
+    widgetEl.dataset.anchor = best.anchor;
+    widgetEl.style.right = 'auto';
+    widgetEl.style.left = `${best.left}px`;
+    if (best.anchor === 'top') {
+      widgetEl.style.bottom = 'auto';
+      widgetEl.style.top = `${best.top}px`;
+      widgetEl.style.setProperty('--lc-safe-bottom', `${margin}px`);
+    } else {
+      widgetEl.style.top = 'auto';
+      widgetEl.style.bottom = `${best.bottom}px`;
+      widgetEl.style.setProperty('--lc-safe-bottom', `${best.bottom}px`);
+    }
   }
 
   function makeWidgetDraggable(widgetEl, handleEl, onClickWithoutDrag = null) {
@@ -3125,6 +3188,8 @@
       const left = Math.max(margin, Math.min(window.innerWidth - width - margin, startLeft + dx));
       const top = Math.max(margin, Math.min(window.innerHeight - height - margin, startTop + dy));
       const bottom = window.innerHeight - top - height;
+      widgetEl.dataset.anchor = 'bottom';
+      widgetEl.style.top = 'auto';
       widgetEl.style.left = `${left}px`;
       widgetEl.style.bottom = `${bottom}px`;
       widgetEl.style.setProperty('--lc-safe-bottom', `${bottom}px`);
@@ -3132,7 +3197,8 @@
     document.addEventListener('mouseup', () => {
       if (!dragging) return;
       dragging = false;
-      clampWidgetToViewport(widgetEl);
+      if (moved) snapWidgetToCorner(widgetEl);
+      else clampWidgetToViewport(widgetEl);
       widgetEl.style.transition = 'width 0.18s ease, height 0.18s ease, box-shadow 0.2s ease';
       if (!moved && typeof onClickWithoutDrag === 'function') onClickWithoutDrag();
     });
@@ -3890,10 +3956,6 @@
     }
 
     shyAutoSize($('shy-obs'));
-
-    // Lista de pendientes (todos los chats con cuenta atrás o vencidos)
-    const pend = [...closureFormsByTicket.values()].filter((x) => ['waiting', 'expired', 'error'].includes(x.state) && (!f || x.ticketnum !== f.ticketnum));
-    $('shy-pending').innerHTML = pend.slice(0, 6).map((x) => `<div class="shy-pend-row" data-state="${x.state}"><b>#${x.ticketnum}</b><span>${shyStatusText(x)}</span></div>`).join('');
   }
 
   function shyUiTick() {
@@ -3950,6 +4012,8 @@
     { key: 'traslado',     label: 'Traslado externo' },
     { key: 'traslado_interno', label: 'Traslado interno' },
     { key: 'desactivacion_mesh', label: 'Desactivación Mesh' },
+    { key: 'plume_activacion', label: 'Activación Plume' },
+    { key: 'plume_desactivacion', label: 'Desactivación Plume' },
     { key: 'cintillo_hfc', label: 'Cintillos HFC' },
     { key: 'cintillo_ftth', label: 'Cintillos FTTH' },
     { key: 'pext_ftth_sin', label: 'PEXT FTTH · Sin servicio' },
@@ -3988,6 +4052,8 @@
     traslado: ['TICKET: {TICKET}', TPL_HEAD + 'TRASLADO EXTERNO', 'EQUIPOS ACTIVADOS: ', '', 'ESTADO:  ACTIVADO', TPL_WHO].join('\n'),
     traslado_interno: ['TICKET: {TICKET}', TPL_HEAD + 'TRASLADO INTERNO', 'EQUIPOS ACTIVADOS: ', '', 'ESTADO:  ACTIVADO', TPL_WHO].join('\n'),
     desactivacion_mesh: ['TICKET: {TICKET}', TPL_HEAD + 'DESACTIVACION MESH', 'SERIE REPETIDOR: ', 'ESTADO: ATENDIDO', TPL_WHO].join('\n'),
+    plume_activacion: ['TICKET: {TICKET}', TPL_HEAD + 'ACTIVACIÓN PLUME', 'SERIE REPETIDOR: ', 'MAC REPETIDOR: ', 'CORREO: ', 'ESTADO: ATENDIDO', TPL_WHO].join('\n'),
+    plume_desactivacion: ['TICKET: {TICKET}', TPL_HEAD + 'DESACTIVACION PLUME', 'SERIE REPETIDOR: ', 'MAC REPETIDOR: ', 'ESTADO: ATENDIDO', TPL_WHO].join('\n'),
     cintillo_hfc: ['TICKET: {TICKET}', TPL_HEAD + 'CONSULTA DE CINTILLOS HFC', 'PLANO: ', 'DETALLE CINTILLOS: ', TPL_WHO].join('\n'),
     cintillo_ftth: ['TICKET: {TICKET}', TPL_HEAD + 'CONSULTA DE CINTILLOS FTTH', 'PLANO: ', 'DETALLE CINTILLOS: ', TPL_WHO].join('\n'),
 
@@ -4145,7 +4211,6 @@
     if (/cambio\s+de\s+equipo/.test(intent)) return 'equipo';
     if (/traslado\s+interno/.test(intent)) return 'traslado_interno';
     if (/traslado\s+externo|traslado/.test(intent)) return 'traslado';
-    if (/registro\s+(?:de\s+)?equipo/.test(intent)) return 'registro';
     if (/(?:generar|generacion)(?:\s+de)?(?:\s+sot)?\s+(?:mantto|manto|mantenimiento)/.test(intent)) return 'mantto';
     if (/derivacion\s+(?:a\s+)?pext|derivacion\s+a\s+planta\s+externa/.test(intent)) {
       const tech = tplTech(servicio, sub, full);
@@ -4489,6 +4554,20 @@
     }
   }
 
+  function lcMacFromRawText(raw) {
+    const text = String(raw || '').toUpperCase();
+    const m = text.match(/\bMAC\b[^0-9A-Z\r\n]{0,6}((?:[0-9OA-F][:.\- ]?){11}[0-9OA-F])\b/);
+    if (m) {
+      const clean = m[1].replace(/O/g, '0').replace(/[^0-9A-F]/g, '');
+      if (clean.length === 12) return clean;
+    }
+    // Sin la palabra MAC (foto completa): token suelto de 12 caracteres hex, con letras y dígitos.
+    for (const tok of text.split(/[^0-9A-Z]+/)) {
+      const c = tok.replace(/O/g, '0');
+      if (c.length === 12 && /^[0-9A-F]{12}$/.test(c) && /\d/.test(c) && /[A-F]/.test(c)) return c;
+    }
+    return '';
+  }
   function authIdentifier(raw) {
     let value = String(raw).trim().toUpperCase().replace(/^[\s:"']+|[\s"']+$/g,'');
     value = value.replace(/^(?:(?:D\s*-\s*)?S\s*[/.]?\s*N|SERIAL(?:\s+NUMBER)?|SERIE(?:\s+(?:ONT|REPETIDOR))?|C[M]?[\s-]*MAC|MAC|U\.?A\.?)[\s.:=#-]+/, '').replace(/^[\s:"']+|[\s"']+$/g, '');
@@ -4522,6 +4601,161 @@
     const id = authIdentifier(raw);
     return /^[A-F0-9]{12}$/.test(id) ? id.match(/../g).join(':') : '';
   }
+
+  // Tabla OUI -> [modelos, offset MTA, offset WAN] (portada de pa_la_chamba.py)
+  const EMTA_OUI_TABLE = {
+      "0015A4": [["TM608G"], 1, 2],
+      "0015CE": [["TM602G"], 1, 2],
+      "001CFB": [["SBV5322"], 2, 4],
+      "001DCD": [["TM608G"], 1, 2],
+      "001DD0": [["WTM652G"], 1, 2],
+      "001DD2": [["WTM652G"], 1, 2],
+      "001DD4": [["WTM652G"], 1, 2],
+      "001E46": [["SBV5322"], 2, 4],
+      "0071CC": [["DVW325B"], 2, 1],
+      "083E0C": [["TG862G"], 1, 2],
+      "08A7C0": [["CGA2121"], 1, 2],
+      "105F49": [["DPC2425R2", "DPQ3925"], 2, 4],
+      "109397": [["TG2482AL"], 1, 2],
+      "10A793": [["CGA2121"], 1, 2],
+      "10C25A": [["CGA2121"], 1, 2],
+      "10E177": [["TG3442A"], 1, 2],
+      "14ABF0": [["TG862G"], 1, 2],
+      "14CFE2": [["TG862G"], 1, 2],
+      "184859": [["Infinity601"], 1, 3],
+      "189C27": [["TG2482AL"], 1, 2],
+      "1C3E84": [["DVW325B"], 2, 1],
+      "1C937C": [["TG3442A"], 1, 2],
+      "1C9ECC": [["CGA4233CLP2"], 1, 2],
+      "207355": [["TG862G"], 1, 2],
+      "20B82B": [["FAST3890V3"], 3, 2],
+      "24767D": [["DPC2425R2", "DPQ2425"], 2, 4],
+      "2C79D7": [["FAST3890V3"], 3, 2],
+      "302478": [["FAST3686"], 3, 2],
+      "3093BC": [["FAST3686V2.2"], 3, 2],
+      "345D9E": [["FAST3686V2.2"], 3, 2],
+      "34BDFA": [["DPC2425R2", "DPQ3925"], 2, 4],
+      "383FB3": [["CGA2121"], 1, 2],
+      "384C90": [["TG862G"], 1, 2],
+      "3C0461": [["TG2482AL"], 1, 2],
+      "3C585D": [["FAST3686V2.2"], 3, 2],
+      "407009": [["TG862G"], 1, 2],
+      "4075C3": [["CGA2121"], 1, 2],
+      "441C12": [["CGA2121"], 1, 2],
+      "445829": [["DPQ2425"], 2, 4],
+      "44D454": [["FAST3686V2.2"], 3, 2],
+      "481D70": [["DPQ3925", "DPC3928S"], 2, 4],
+      "482952": [["FAST3890V3"], 3, 2],
+      "484BD4": [["CGA2121"], 1, 2],
+      "4883C7": [["FAST3284"], 3, 2],
+      "4C1265": [["TG2482AL"], 1, 2],
+      "4C195D": [["FAST3890V3"], 3, 2],
+      "503955": [["DPC2425R2"], 2, 4],
+      "506F0C": [["FAST3686V2.2"], 3, 2],
+      "509551": [["TG2482AL"], 1, 2],
+      "50A5DC": [["TG2482AL"], 1, 2],
+      "5447CC": [["FAST3686V2.2"], 3, 2],
+      "582FF7": [["FAST3686V2.2"], 3, 2],
+      "589043": [["FAST3686"], 3, 2],
+      "5C571A": [["WTM652G"], 1, 2],
+      "5C7695": [["CGA2121"], 1, 2],
+      "5CAC4C": [["U10C022"], 2, 4],
+      "5CB13E": [["FAST3686V2.2"], 3, 2],
+      "601971": [["TG862G", "TG1662G"], 1, 2],
+      "602AD0": [["DPQ2425"], 2, 4],
+      "64FD96": [["FAST3686V2.2"], 3, 2],
+      "65FD96": [["FAST3686V2.2"], 3, 2],
+      "6CBAB8": [["FAST3686V2.2"], 3, 2],
+      "700B01": [["FAST3686V2.2"], 3, 2],
+      "704FB8": [["TG2482AL"], 1, 2],
+      "705A9E": [["TC7300", "DPC3940L"], 1, 2],
+      "74547D": [["DPC3928S"], 2, 4],
+      "748A0D": [["TG2482AL"], 1, 2],
+      "786559": [["FAST3686"], 3, 2],
+      "78719C": [["TG862A"], 1, 2],
+      "7C1689": [["FAST3890V3"], 3, 2],
+      "7CBFB1": [["SVG2501"], 2, 4],
+      "80D04A": [["CGA2121"], 1, 2],
+      "8417EF": [["CGA2121"], 1, 2],
+      "848DC7": [["DPC3928S"], 2, 4],
+      "8871B1": [["TG2482AL"], 1, 2],
+      "889E68": [["CGA2121"], 1, 2],
+      "8C09F4": [["TG862A"], 1, 2],
+      "8C61A3": [["TG2482AL"], 1, 2],
+      "8C6A8D": [["CGA2121"], 1, 2],
+      "8C763F": [["TG3442A"], 1, 2],
+      "8CFDDE": [["FAST3686V2.2"], 3, 2],
+      "901ACA": [["TG2482AL"], 1, 2],
+      "904CE5": [["U10C034"], 2, 4],
+      "906EBB": [["U10C022"], 2, 4],
+      "90C792": [["TG2482AL"], 1, 2],
+      "948FCF": [["TG2482AL"], 1, 2],
+      "94E8C5": [["TG862A"], 1, 2],
+      "981E19": [["FAST3686V2.2"], 3, 2],
+      "986B3D": [["TG862G"], 1, 2],
+      "989D5D": [["CGA2121"], 1, 2],
+      "9CC8FC": [["TG2482AL"], 1, 2],
+      "A039EE": [["FAST3686V2.2"], 3, 2],
+      "A08E78": [["FAST3686"], 3, 2],
+      "A0FF70": [["CGA2121"], 1, 2],
+      "A41588": [["TG862G"], 1, 2],
+      "A47AA4": [["SVG2501"], 2, 4],
+      "A811FC": [["TG2482AL"], 1, 2],
+      "A86ABB": [["FAST3686V2.2"], 3, 2],
+      "A8705D": [["TG3442A"], 1, 2],
+      "AC3B77": [["FAST3686V2.2"], 3, 2],
+      "AC4CA5": [["CGA2121"], 1, 2],
+      "ACB313": [["TG862A"], 1, 2],
+      "ACDB48": [["TG3442A"], 1, 2],
+      "ACEC80": [["TG862G"], 1, 2],
+      "B0B28F": [["FAST3284"], 3, 2],
+      "B0FC88": [["FAST3686V2.2"], 3, 2],
+      "B85E71": [["CGA2121"], 1, 2],
+      "B8A535": [["CGA2121"], 1, 2],
+      "BCCAB5": [["TG862G"], 1, 2],
+      "BCD165": [["DPC3928S"], 2, 4],
+      "C03C04": [["FAST3686"], 3, 2],
+      "C09435": [["TG3442A"], 1, 2],
+      "C0CB38": [["U10C022"], 2, 4],
+      "C1689C": [["FAST3686V2.2"], 3, 2],
+      "C4EB41": [["FAST3890V3"], 3, 2],
+      "C83FB4": [["TG862G", "TG1672G"], 1, 2],
+      "C863FC": [["TG2482AL"], 1, 2],
+      "C8FB26": [["DPC2425R2"], 2, 4],
+      "CC00F1": [["FAST3890V3"], 3, 2],
+      "CC0DEC": [["DPQ3925"], 2, 4],
+      "D05794": [["FAST3686V2.2"], 3, 2],
+      "D06EDE": [["FAST3890V3"], 3, 2],
+      "D0CF0E": [["FAST3890V3"], 3, 2],
+      "D40598": [["TM608G", "TG862A"], 1, 2],
+      "D43FCB": [["TG2482AL"], 1, 2],
+      "D46C6D": [["TG3442A"], 1, 2],
+      "D4AB82": [["TG2482AL"], 1, 2],
+      "D4E2CB": [["CGA2121"], 1, 2],
+      "D833B7": [["FAST3686V2.2"], 3, 2],
+      "E448C7": [["DPC2425R2", "DPQ2425"], 2, 4],
+      "E4BFFA": [["CGA2121"], 1, 2],
+      "E4C0E2": [["FAST3890V3"], 3, 2],
+      "E83EFC": [["TG862G"], 1, 2],
+      "E8ADA6": [["FAST3686V2.2"], 3, 2],
+      "E8D2FF": [["FAST3890V3"], 3, 2],
+      "E8ED05": [["TG862G"], 1, 2],
+      "ECA81F": [["CGA2121"], 1, 2],
+      "ECA940": [["TG2482AL"], 1, 2],
+      "ECBEDD": [["FAST3890V3"], 3, 2],
+      "F07BCB": [["U10C022"], 2, 4],
+      "F0AF85": [["TG2482AL"], 1, 2],
+      "F44B2A": [["DPC3928S", "DPC3940L"], 2, 4],
+      "F45FD4": [["DPQ2425"], 2, 4],
+      "F4B7E2": [["DVW325B"], 2, 1],
+      "F8084F": [["FAST3890V3"], 3, 2],
+      "F8790A": [["TG3442A"], 1, 2],
+      "F8AB05": [["FAST3284"], 3, 2],
+      "F8D2AC": [["CGA2121"], 1, 2],
+      "F8F532": [["TG2482AL"], 1, 2],
+      "FC528D": [["TC7300"], 1, 2],
+      "FCAE34": [["TG2482AL"], 1, 2],
+  };
 
   function initMacConverter(catalog) {
     const panel = document.getElementById('lc-mac-panel');
@@ -4594,14 +4828,15 @@
       const mac = formattedCableMac(input.value);
       if (!mac) { render(); status.textContent = 'Ingresa una C MAC de 12 caracteres hexadecimales'; return; }
       const hex = mac.replace(/:/g, '');
-      const model = catalog.ouiHfc[hex.slice(0, 6)];
+      const entry = EMTA_OUI_TABLE[hex.slice(0, 6)];
+      const model = entry ? entry[0].join(' / ') + ' CM' : 'NO EN LISTA';
       function offset(n) {
         const value = (BigInt('0x' + hex) + BigInt(n)) & 0xffffffffffffn;
         return formattedCableMac(value.toString(16).padStart(12, '0'));
       }
       input.value = mac;
-      render([mac, model, offset(1), offset(/infinity\s*601/i.test(model || '') ? 3 : 2)]);
-      if (!model) status.textContent = 'Modelo desconocido. WAN calculada con la regla general (+2).';
+      render([mac, model, entry ? offset(entry[1]) : '', entry ? offset(entry[2]) : '']);
+      if (!entry) status.textContent = 'OUI no está en la tabla: MTA y WAN no calculadas.';
     };
     render();
   }
@@ -4611,6 +4846,24 @@
   }
   function lcSacIsOntSerial(value) {
     return /^[45][A-Z0-9]{15}$/.test(value)||/^5A[A-F0-9]{13,14}$/.test(value);
+  }
+
+  function lcSacTableView(host, html, css) {
+    const shadow=host.shadowRoot||host.attachShadow({mode:'open'});
+    shadow.replaceChildren();
+    const style=document.createElement('style');style.textContent=css;
+    const tpl=document.createElement('template');tpl.innerHTML=html;
+    shadow.append(style,tpl.content);
+    for(const tr of shadow.querySelectorAll('tbody tr')){
+      const failed=/FAILED|FALLIDO|ERROR/i.test(tr.textContent);
+      for(const img of tr.querySelectorAll('img')){
+        const hint=(img.alt+' '+img.title+' '+img.src);
+        const red=/fail|fall|error|rojo/i.test(hint)||(!/succ|exit|green|verde/i.test(hint)&&failed);
+        const path=red?'assets/status-light-red16.png':'assets/status-light-green16.png';
+        img.src=getAssetUrl(path)||path;img.alt=red?'Fallido':'Exitoso';img.width=12;img.height=12;
+        img.style.cssText='display:inline-block;vertical-align:middle;margin:0 2px 0 0;width:12px;height:12px';
+      }
+    }
   }
 
   function lcInitInlineSac(details, serial) {
@@ -4630,22 +4883,11 @@
       ]);clearTimeout(timer);
       if(current!==sequence)return;
       if(!response?.ok){details.dataset.loaded='false';output.textContent=({no_tab:'Abre SAC e inicia sesión en otra pestaña.',auth:'La sesión SAC no está activa.',unexpected:'No se pudo interpretar el historial de SAC.',timeout:'SAC tardó demasiado. Intenta de nuevo.'})[response?.status]||'Falló la consulta de SAC.';return;}
-      const rows=Array.isArray(response.rows)?response.rows:[];output.replaceChildren();
-      if(!rows.length){output.textContent='Sin registros para esta serie.';details.dataset.loaded='true';return;}
-      rows.forEach(item=>{
-        const entry=document.createElement('div');entry.className='lc-inline-sac-entry';
-        const status=shyNorm(item.status||'');
-        const isFailed=/^(?:failed|failure|error|fallido|fallida|rechazado|rechazada)$/.test(status);
-        const isSuccess=/^(?:success|successful|exito|exitoso|exitosa|completado|completada|correcto|correcta)$/.test(status);
-        if(isFailed||isSuccess){
-          const light=document.createElement('img'),path=`assets/status-light-${isFailed?'red':'green'}16.png`;
-          light.src=getAssetUrl(path)||path;light.alt=isFailed?'Fallido':'Exitoso';light.className='lc-inline-sac-light';
-          light.width=16;light.height=16;entry.append(light);
-        }
-        const text=document.createElement('div');text.className='lc-inline-sac-text';
-        const action=document.createElement('strong');action.textContent=item.action||'Acción sin descripción';text.append(action);
-        const meta=document.createElement('span');meta.textContent=[item.date,item.status].filter(Boolean).join(' · ');text.append(meta);entry.append(text);output.append(entry);
-      });
+      const rows=Array.isArray(response.rows)?response.rows:[];
+      if(!rows.length||typeof response.html!=='string'){output.textContent='Sin registros para esta serie.';details.dataset.loaded='true';return;}
+      output.textContent='';output.style.display='block';output.style.maxHeight='140px';output.style.overflow='auto';
+      const view=document.createElement('div');output.append(view);
+      lcSacTableView(view,response.html,typeof response.css==='string'?response.css:'');
       details.dataset.loaded='true';
     };
     details.addEventListener('toggle',()=>{if(details.open)run();else ++sequence;});
@@ -4951,7 +5193,7 @@
       const id = reduxSelectedTicketNum || getCurrentTicketNumber() || null;
       return id ? shyEnsureForm(id) : null;
     };
-    const catalog = {"modelos": {"hfc": ["CGA2121 CM", "F@ST3686 CM", "FAST3686V2.2 CM", "FAST3890V3 CM", "Infinity601 CM", "TG2482AL CM", "TG3442A CM", "CGA4233CLP2 CM", "TC7300 / DPC3940L", "TC7300", "DPC3940L", "TG862A", "TG862G", "TG1662G / TG862G", "TG1672G / TG862G", "DPC3928S", "DPQ3925"], "ftth": ["HG8145V5", "F6600PV9.0.12", "F680V6.0.08", "HG8145X6-10", "HG8145X6-13", "HG8245W5-6T", "F@ST5670v2"]}, "ouiHfc": {"109397": "TG2482AL CM", "184859": "Infinity601 CM", "207355": "TG862G", "302478": "F@ST3686 CM", "407009": "TG862G", "482952": "FAST3890V3 CM", "509551": "TG2482AL CM", "589043": "F@ST3686 CM", "601971": "TG1662G / TG862G", "786559": "F@ST3686 CM", "CC00F1": "FAST3890V3 CM", "D0CF0E": "FAST3890V3 CM", "20B82B": "FAST3890V3 CM", "7C1689": "FAST3890V3 CM", "4C195D": "FAST3890V3 CM", "E4C0E2": "FAST3890V3 CM", "C4EB41": "FAST3890V3 CM", "E8D2FF": "FAST3890V3 CM", "ECBEDD": "FAST3890V3 CM", "F8084F": "FAST3890V3 CM", "D06EDE": "FAST3890V3 CM", "2C79D7": "FAST3890V3 CM", "65FD96": "FAST3686V2.2 CM", "3C585D": "FAST3686V2.2 CM", "B0FC88": "FAST3686V2.2 CM", "5447CC": "FAST3686V2.2 CM", "C03C04": "F@ST3686 CM", "506F0C": "FAST3686V2.2 CM", "345D9E": "FAST3686V2.2 CM", "C1689C": "FAST3686V2.2 CM", "D833B7": "FAST3686V2.2 CM", "64FD96": "FAST3686V2.2 CM", "8CFDDE": "FAST3686V2.2 CM", "44D454": "FAST3686V2.2 CM", "981E19": "FAST3686V2.2 CM", "3093BC": "FAST3686V2.2 CM", "582FF7": "FAST3686V2.2 CM", "E8ADA6": "FAST3686V2.2 CM", "700B01": "FAST3686V2.2 CM", "D05794": "FAST3686V2.2 CM", "5CB13E": "FAST3686V2.2 CM", "A86ABB": "FAST3686V2.2 CM", "6CBAB8": "FAST3686V2.2 CM", "A08E78": "F@ST3686 CM", "A039EE": "FAST3686V2.2 CM", "AC3B77": "FAST3686V2.2 CM", "AC4CA5": "CGA2121 CM", "F8D2AC": "CGA2121 CM", "D4E2CB": "CGA2121 CM", "B85E71": "CGA2121 CM", "B8A535": "CGA2121 CM", "10A793": "CGA2121 CM", "1C9ECC": "CGA4233CLP2 CM", "ECA81F": "CGA2121 CM", "8C6A8D": "CGA2121 CM", "4075C3": "CGA2121 CM", "989D5D": "CGA2121 CM", "484BD4": "CGA2121 CM", "E4BFFA": "CGA2121 CM", "08A7C0": "CGA2121 CM", "441C12": "CGA2121 CM", "8417EF": "CGA2121 CM", "5C7695": "CGA2121 CM", "10C25A": "CGA2121 CM", "80D04A": "CGA2121 CM", "383FB3": "CGA2121 CM", "889E68": "CGA2121 CM", "A0FF70": "CGA2121 CM", "705A9E": "TC7300 / DPC3940L", "FC528D": "TC7300", "F44B2A": "DPC3940L", "1C937C": "TG3442A CM", "8C763F": "TG3442A CM", "D46C6D": "TG3442A CM", "10E177": "TG3442A CM", "F8790A": "TG3442A CM", "C09435": "TG3442A CM", "ECA940": "TG2482AL CM", "A8705D": "TG3442A CM", "ACDB48": "TG3442A CM", "50A5DC": "TG2482AL CM", "189C27": "TG2482AL CM", "90C792": "TG2482AL CM", "8871B1": "TG2482AL CM", "901ACA": "TG2482AL CM", "9CC8FC": "TG2482AL CM", "FCAE34": "TG2482AL CM", "948FCF": "TG2482AL CM", "748A0D": "TG2482AL CM", "D43FCB": "TG2482AL CM", "C863FC": "TG2482AL CM", "F0AF85": "TG2482AL CM", "8C61A3": "TG2482AL CM", "D4AB82": "TG2482AL CM", "704FB8": "TG2482AL CM", "3C0461": "TG2482AL CM", "A811FC": "TG2482AL CM", "F8F532": "TG2482AL CM", "4C1265": "TG2482AL CM", "8C09F4": "TG862A", "C83FB4": "TG1672G / TG862G", "384C90": "TG862G", "ACEC80": "TG862G", "BCCAB5": "TG862G", "14ABF0": "TG862G", "E8ED05": "TG862G", "986B3D": "TG862G", "083E0C": "TG862G", "14CFE2": "TG862G", "E83EFC": "TG862G", "78719C": "TG862A", "94E8C5": "TG862A", "ACB313": "TG862A", "D40598": "TG862A", "481D70": "DPC3928S", "105F49": "DPQ3925"}, "decos": {"iptv": ["B866V2", "B866V2-H", "SEI800AMXPE"], "hfc": ["DCX525", "DTA 101", "DCX700"]}, "ontHuawei": ["HG8145V5", "HG8145X6-10", "HG8145X6-13", "HG8245W5-6T"], "ontZte": ["F6600PV9.0.12", "F680V6.0.08"], "repetidores": ["ZXHN H3601P", "K562E-10"]};
+    const catalog = {"modelos": {"hfc": ["CGA2121 CM", "F@ST3686 CM", "FAST3686V2.2 CM", "FAST3890V3 CM", "Infinity601 CM", "TG2482AL CM", "TG3442A CM", "CGA4233CLP2 CM", "TC7300 / DPC3940L", "TC7300", "DPC3940L", "TG862A", "TG862G", "TG1662G / TG862G", "TG1672G / TG862G", "DPC3928S", "DPQ3925"], "ftth": ["HG8145V5", "F6600PV9.0.12", "F680V6.0.08", "HG8145X6-10", "HG8145X6-13", "HG8245W5-6T", "F@ST5670v2"]}, "ouiHfc": {"109397": "TG2482AL CM", "184859": "Infinity601 CM", "207355": "TG862G", "302478": "F@ST3686 CM", "407009": "TG862G", "482952": "FAST3890V3 CM", "509551": "TG2482AL CM", "589043": "F@ST3686 CM", "601971": "TG1662G / TG862G", "786559": "F@ST3686 CM", "CC00F1": "FAST3890V3 CM", "D0CF0E": "FAST3890V3 CM", "20B82B": "FAST3890V3 CM", "7C1689": "FAST3890V3 CM", "4C195D": "FAST3890V3 CM", "E4C0E2": "FAST3890V3 CM", "C4EB41": "FAST3890V3 CM", "E8D2FF": "FAST3890V3 CM", "ECBEDD": "FAST3890V3 CM", "F8084F": "FAST3890V3 CM", "D06EDE": "FAST3890V3 CM", "2C79D7": "FAST3890V3 CM", "65FD96": "FAST3686V2.2 CM", "3C585D": "FAST3686V2.2 CM", "B0FC88": "FAST3686V2.2 CM", "5447CC": "FAST3686V2.2 CM", "C03C04": "F@ST3686 CM", "506F0C": "FAST3686V2.2 CM", "345D9E": "FAST3686V2.2 CM", "C1689C": "FAST3686V2.2 CM", "D833B7": "FAST3686V2.2 CM", "64FD96": "FAST3686V2.2 CM", "8CFDDE": "FAST3686V2.2 CM", "44D454": "FAST3686V2.2 CM", "981E19": "FAST3686V2.2 CM", "3093BC": "FAST3686V2.2 CM", "582FF7": "FAST3686V2.2 CM", "E8ADA6": "FAST3686V2.2 CM", "700B01": "FAST3686V2.2 CM", "D05794": "FAST3686V2.2 CM", "5CB13E": "FAST3686V2.2 CM", "A86ABB": "FAST3686V2.2 CM", "6CBAB8": "FAST3686V2.2 CM", "A08E78": "F@ST3686 CM", "A039EE": "FAST3686V2.2 CM", "AC3B77": "FAST3686V2.2 CM", "AC4CA5": "CGA2121 CM", "F8D2AC": "CGA2121 CM", "D4E2CB": "CGA2121 CM", "B85E71": "CGA2121 CM", "B8A535": "CGA2121 CM", "10A793": "CGA2121 CM", "1C9ECC": "CGA4233CLP2 CM", "ECA81F": "CGA2121 CM", "8C6A8D": "CGA2121 CM", "4075C3": "CGA2121 CM", "989D5D": "CGA2121 CM", "484BD4": "CGA2121 CM", "E4BFFA": "CGA2121 CM", "08A7C0": "CGA2121 CM", "441C12": "CGA2121 CM", "8417EF": "CGA2121 CM", "5C7695": "CGA2121 CM", "10C25A": "CGA2121 CM", "80D04A": "CGA2121 CM", "383FB3": "CGA2121 CM", "889E68": "CGA2121 CM", "A0FF70": "CGA2121 CM", "705A9E": "TC7300 / DPC3940L", "FC528D": "TC7300", "F44B2A": "DPC3940L", "1C937C": "TG3442A CM", "8C763F": "TG3442A CM", "D46C6D": "TG3442A CM", "10E177": "TG3442A CM", "F8790A": "TG3442A CM", "C09435": "TG3442A CM", "ECA940": "TG2482AL CM", "A8705D": "TG3442A CM", "ACDB48": "TG3442A CM", "50A5DC": "TG2482AL CM", "189C27": "TG2482AL CM", "90C792": "TG2482AL CM", "8871B1": "TG2482AL CM", "901ACA": "TG2482AL CM", "9CC8FC": "TG2482AL CM", "FCAE34": "TG2482AL CM", "948FCF": "TG2482AL CM", "748A0D": "TG2482AL CM", "D43FCB": "TG2482AL CM", "C863FC": "TG2482AL CM", "F0AF85": "TG2482AL CM", "8C61A3": "TG2482AL CM", "D4AB82": "TG2482AL CM", "704FB8": "TG2482AL CM", "3C0461": "TG2482AL CM", "A811FC": "TG2482AL CM", "F8F532": "TG2482AL CM", "4C1265": "TG2482AL CM", "8C09F4": "TG862A", "C83FB4": "TG1672G / TG862G", "384C90": "TG862G", "ACEC80": "TG862G", "BCCAB5": "TG862G", "14ABF0": "TG862G", "E8ED05": "TG862G", "986B3D": "TG862G", "083E0C": "TG862G", "14CFE2": "TG862G", "E83EFC": "TG862G", "78719C": "TG862A", "94E8C5": "TG862A", "ACB313": "TG862A", "D40598": "TG862A", "481D70": "DPC3928S", "105F49": "DPQ3925"}, "decos": {"iptv": ["B866V2", "B866V2-H", "SEI800AMXPE", "VSB3918"], "hfc": ["DCX525", "DTA 101", "DCX700"]}, "ontHuawei": ["HG8145V5", "HG8145X6-10", "HG8145X6-13", "HG8245W5-6T"], "ontZte": ["F6600PV9.0.12", "F680V6.0.08"], "repetidores": ["ZXHN H3601P", "K562E-10"]};
     lcModes.catalog=catalog; lcModes.rendered='';
     initMacConverter(catalog);
     const retire = authEquipmentList(get("lc-auth-remove"), catalog, true);
@@ -5351,7 +5593,7 @@
     disabledPill.className = 'lucario-disabled-pill';
     disabledPill.title = 'Activar en esta pestaña';
     disabledPill.innerHTML = `<img class="lc-pill-img" src="${getAssetUrl('assets/lucario_gafas.png')}" alt="">No activo`;
-    disabledPill.style.display = isDisabledInThisTab ? 'flex' : 'none';
+    disabledPill.style.display = 'none';
     disabledPill.addEventListener('click', () => setTabDisabledState(false));
     document.body.appendChild(disabledPill);
 
@@ -5362,7 +5604,7 @@ container.className = `lucario-widget ${isMinimizedToCube ? 'lc-cube-mode' : ''}
 container.classList.add('darkreader-ignore');
 container.setAttribute('data-darkreader-ignore', '');
 
-    container.style.display = isDisabledInThisTab ? 'none' : 'block';
+    container.style.display = 'block';
 
     container.style.setProperty('--sh-fondo', `url("${getAssetUrl('assets/fondo.jpg')}")`);
     const imgHappy = getAssetUrl('assets/lucario_gafas.png');
@@ -5399,10 +5641,9 @@ container.setAttribute('data-darkreader-ignore', '');
         </form>
 
         <form id="lc-sac-panel" popover="manual" role="dialog" aria-labelledby="lc-sac-title">
-          <header class="lc-sac-handle" id="lc-sac-handle" title="Arrastra para mover el panel">
+          <header class="lc-sac-handle" id="lc-sac-handle">
             <img class="lc-sac-emblem" src="${imgChibi}" alt="" draggable="false">
             <div class="lc-sac-heading"><small>Lucario EXP</small><strong id="lc-sac-title">Historial SAC</strong></div>
-            <span class="lc-sac-grip" aria-hidden="true">⋮⋮</span>
             <button type="button" id="lc-sac-close" aria-label="Cerrar SAC" title="Cerrar SAC">×</button>
           </header>
           <div class="lc-sac-body">
@@ -5412,9 +5653,8 @@ container.setAttribute('data-darkreader-ignore', '');
             <input id="lc-sac-serial" class="lc-auth-input" placeholder="Escribe o pega la serie" autocomplete="off" spellcheck="false" maxlength="35" aria-describedby="lc-sac-status">
             <div class="lc-sac-search-actions"><button type="submit" id="lc-sac-search">Consultar</button><button type="button" id="lc-sac-clear">Limpiar</button></div>
             <button type="button" id="lc-sac-scan" class="lc-sac-scan">🎯 Escanear ONT</button>
-            <div id="lc-sac-filter-wrap" hidden><label for="lc-sac-filter">Filtrar historial</label><input id="lc-sac-filter" class="lc-auth-input" type="search" placeholder="Acción, fecha o estado" autocomplete="off"></div>
             <p id="lc-sac-status" role="status">Introduce una serie ONT.</p>
-            <div class="lc-sac-scroll"><table id="lc-sac-table" hidden><thead><tr><th scope="col">Acción</th><th scope="col">Fecha</th></tr></thead><tbody id="lc-sac-body"></tbody></table></div>
+            <div class="lc-sac-scroll" id="lc-sac-table-wrap" hidden><div id="lc-sac-view"></div></div>
           </div>
         </form>
 
@@ -5488,8 +5728,6 @@ container.setAttribute('data-darkreader-ignore', '');
             </div>
           </div>
           <section id="lc-template-assist" hidden>
-            <label class="shy-label" for="lc-template-mode">Modo de plantilla</label>
-            <select class="tpl-select" id="lc-template-mode"><option value="simple">Solo plantilla</option><option value="fields">Autocompletado</option></select>
             <div id="lc-template-fallback-wrap"><label class="shy-label" for="lc-template-fallback">Plantilla / motivo</label><select class="tpl-select" id="lc-template-fallback"><option value="">Usar motivo detectado automáticamente</option></select><small class="lc-template-detected" id="lc-template-detected" aria-live="polite"></small></div>
             <div id="lc-template-fields" hidden></div>
           </section>
@@ -5563,7 +5801,6 @@ container.setAttribute('data-darkreader-ignore', '');
             <button class="shy-btn shy-btn-yes" id="shy-confirm-yes">Sí</button>
             <button class="shy-btn shy-btn-no" id="shy-confirm-no">No</button>
           </div>
-          <div class="shy-pending" id="shy-pending"></div>
         </div>
       </div>
     `;
@@ -5596,8 +5833,9 @@ container.setAttribute('data-darkreader-ignore', '');
     });
 
     disableTabBtn.addEventListener('click', () => {
-      setTabDisabledState(true);
+      setTabDisabledState(!isDisabledInThisTab);
     });
+    updateDisableTabUI();
 
     makeWidgetDraggable(container, dragHandle);
     makeWidgetDraggable(container, miniCube, () => {
@@ -5606,7 +5844,12 @@ container.setAttribute('data-darkreader-ignore', '');
 
     // Un formulario más alto nunca empuja la cabecera fuera de la pantalla.
     // ResizeObserver observa solo el contenedor: no usa mutaciones del contenido.
-    const keepWidgetVisible = () => clampWidgetToViewport(container);
+    const keepWidgetVisible = () => { if (!cubeTransitioning) clampWidgetToViewport(container); };
+    container.addEventListener('transitionend', e => {
+      if (e.target !== container || e.propertyName !== 'width') return;
+      cubeTransitioning = false;
+      clampWidgetToViewport(container);
+    });
     window.addEventListener('resize', keepWidgetVisible, { passive: true });
     if (typeof ResizeObserver !== 'undefined') {
       const widgetSizeObserver = new ResizeObserver(keepWidgetVisible);
@@ -5679,7 +5922,7 @@ container.setAttribute('data-darkreader-ignore', '');
   }
 
   // Plantillas: una sola resolución de gestión para ambos modos.
-  const lcModes = { mode:'simple', rendered:'', entries:[] };
+  const lcModes = { mode:'fields', rendered:'', entries:[] };
   let lcOcrJob = null;
   // Último resultado del OCR (texto reconocido, tecnología, serie y modelo). Solo uso interno: no se muestra.
   let lcOcrLast = null;
@@ -5695,7 +5938,6 @@ container.setAttribute('data-darkreader-ignore', '');
       if(!key&&/\b(?:instalacion|activacion)\b/.test(servicio))key='activacion';
       if(!key&&/\breenvio\b/.test(servicio))key='reenvio';
     }
-    if(!key&&/\bregistro(?: de)? equipo\b/.test(sub+' '+servicio))key='registro';
     if(key==='pext_ftth'||key==='pext_hfc'){
       const detail=String(context||'').match(/^\s*(?:Detalle|Tipo de derivaci[oó]n)[ \t]*:[ \t]*([^\r\n]+)/im);
       const choice=shyNorm(detail?.[1]||servicio);
@@ -5852,7 +6094,7 @@ container.setAttribute('data-darkreader-ignore', '');
     return true;
   }
 
-  function lcOpenOcr(input, kind, ua, button, ontOnly = false) {
+  function lcOpenOcr(input, kind, ua, button, ontOnly = false, onDone = null, plume = false) {
     const toggleOff = lcOcrJob?.button === button;
     lcStopOcr();
     const ticket = lcCurrentTicket();
@@ -5861,7 +6103,7 @@ container.setAttribute('data-darkreader-ignore', '');
     const root = findChatMessagesScrollContainer();
     const row = input.closest('.lc-auth-equipment-row');
     const equipmentType = row?.querySelector('select')?.value || '';
-    const job = { ticket, input, kind, ua, button, root, equipmentType, ontOnly, startValue: input.value,
+    const job = { ticket, input, kind, ua, button, root, equipmentType, ontOnly, onDone, plume, startValue: input.value,
       watch: new AbortController(), selecting: true };
     lcOcrJob = job;
     const { signal } = job.watch;
@@ -5897,9 +6139,10 @@ container.setAttribute('data-darkreader-ignore', '');
         const base64 = await lcOcrEncode(photo);
         if (!base64 || !lcOcrCurrent(job)) return;
         const result = await chrome.runtime.sendMessage({
-          action: 'lcScanChatPhoto', mime: photo.type, base64, kind: job.kind, equipmentType: job.equipmentType
+          action: 'lcScanChatPhoto', mime: photo.type, base64, kind: job.kind, equipmentType: job.equipmentType, plume: job.plume === true
         });
-        lcOcrLast = { rawText: String(result?.rawText || ''), tech: String(result?.tech || ''), value: result?.value || '', model: result?.model || '' };
+        lcOcrLast = { rawText: String(result?.rawText || ''), tech: String(result?.tech || ''), value: result?.value || '', model: result?.model || '', mac: String(result?.mac || '') };
+        if (typeof job.onDone === 'function' && lcOcrCurrent(job)) job.onDone(lcOcrLast);
         if (lcApplySilentOcr(job,result)) {
           const equipment = job.detectedType ? ` · ${job.detectedType}${job.detectedModel ? `: ${job.detectedModel}` : ''}` : '';
           showToast(`${result.engine==='OCR.Space'?'OCR en nube aplicado':'Escaneo aplicado'}${equipment}. Revisa el resultado.`, 'info');
@@ -6011,14 +6254,12 @@ container.setAttribute('data-darkreader-ignore', '');
     wrap.hidden=false;
     if(pick.dataset.ready!=='true'){
       pick.replaceChildren(new Option('Usar motivo detectado automáticamente',''));
-      const groups=[['Operaciones',TPL_DEFS.filter(x=>!x.key.startsWith('pext_')&&x.key!=='mantto')],['Derivaciones PEXT',TPL_DEFS.filter(x=>x.key.startsWith('pext_'))],['Mantenimiento',TPL_DEFS.filter(x=>x.key==='mantto')]];
+      const groups=[['Operaciones',TPL_DEFS.filter(x=>!x.key.startsWith('pext_')&&x.key!=='mantto'&&x.key!=='registro')],['Derivaciones PEXT',TPL_DEFS.filter(x=>x.key.startsWith('pext_'))],['Mantenimiento',TPL_DEFS.filter(x=>x.key==='mantto')]];
       for(const [name,list] of groups){const optgroup=document.createElement('optgroup');optgroup.label=name;for(const item of list)optgroup.append(new Option(item.label,item.key));pick.append(optgroup);}
       pick.dataset.ready='true';
     }
     const defaultPick=Object.hasOwn(TPL_DEFAULTS,auto||'')?auto:(auto?.startsWith('pext_')&&f.pextType?f.pextType:'');
     if(document.activeElement!==pick)pick.value=f.lcLocalTemplate||defaultPick;
-    const mode=document.getElementById('lc-template-mode');
-    if(document.activeElement!==mode)mode.value=lcModes.mode;
     const key=tplResolvedKey(f);
     const fieldsOn=Boolean(key&&lcModes.mode==='fields');host.hidden=!fieldsOn;
     lcSimpleAutRender(f,key);
@@ -6105,6 +6346,7 @@ container.setAttribute('data-darkreader-ignore', '');
       const ci=lines.findIndex(x=>/^CONFORMIDAD:/i.test(x));
       if(ci>=0&&!lines.some(x=>/^OBS:/i.test(x)))lines.splice(ci+1,0,'OBS: ');
     }
+    const isPlume=/^plume_/.test(key);
     lines.forEach((line,index)=>{
       const parts=line.match(/^([^:]{2,45}):\s*(.*)$/);
       if(key==='reenvio'&&parts&&/^CONFORMIDAD$/i.test(parts[1])){
@@ -6156,6 +6398,42 @@ container.setAttribute('data-darkreader-ignore', '');
       }
       if(!parts||/^(?:N\. TICKET|TICKET|REALIZADO POR|ESTADO|CONFORMIDAD)$/i.test(parts[1]))return;
       const label=parts[1], equipment=/^EQUIPOS?\b/i.test(label);
+      if(isPlume&&/^MAC\s+REPETIDOR$/i.test(label)){
+        // La MAC se captura junto con la SERIE (bloque lc-plume-group); esta línea no se pinta sola.
+        lcModes.entries.push({index,label,multiline:true,state:()=>'',get:()=>''});
+        return;
+      }
+      if(isPlume&&/^SERIE\s+REPETIDOR$/i.test(label)){
+        const group=document.createElement('div');group.className='lc-plume-group';
+        const listHost=document.createElement('div');listHost.className='lc-plume-list';group.append(listHost);host.append(group);
+        const saved=Array.isArray(localDraft[index])?localDraft[index]:[];
+        const pairs=saved.length?saved.map(p=>({serie:String(p?.serie||''),mac:String(p?.mac||'')})):[{serie:'',mac:''}];
+        const renderItems=()=>{
+          listHost.replaceChildren();
+          pairs.forEach((pair,i)=>{
+            const item=document.createElement('div');item.className='lc-plume-item';
+            const top=document.createElement('div');top.className='lc-plume-top';
+            const scan=document.createElement('button');scan.type='button';scan.className='lc-template-ocr';scan.textContent='🎯';scan.setAttribute('aria-label',`Escanear repetidor ${i+1}`);scan.setAttribute('aria-pressed','false');scan.title='Arrastra un recuadro sobre la etiqueta; Esc para cancelar';
+            if(i){const remove=document.createElement('button');remove.type='button';remove.className='lc-repeater-series-remove';remove.textContent='Quitar';remove.setAttribute('aria-label',`Quitar repetidor ${i+1}`);remove.onclick=()=>{pairs.splice(i,1);renderItems();persistAndUpdate();};top.append(remove);}
+            const serie=document.createElement('input');serie.className='lc-auth-input';serie.autocomplete='off';serie.spellcheck=false;serie.placeholder='Serie del repetidor';serie.setAttribute('aria-label',`Serie del repetidor ${i+1}`);serie.value=pair.serie;
+            const mac=document.createElement('input');mac.className='lc-auth-input';mac.autocomplete='off';mac.spellcheck=false;mac.placeholder='MAC del repetidor';mac.setAttribute('aria-label',`MAC del repetidor ${i+1}`);mac.value=pair.mac;mac.style.textTransform='uppercase';
+            serie.oninput=()=>{pair.serie=serie.value;};
+            mac.oninput=()=>{pair.mac=mac.value;};
+            scan.onclick=()=>lcOpenOcr(serie,'Serie',null,scan,false,(res)=>{
+              // Del mismo recorte se toma la MAC si aparece como "MAC: …" en el texto leído.
+              const m=/^[0-9A-F]{12}$/.test(res?.mac||'')?res.mac:lcMacFromRawText(res?.rawText);
+              if(m&&!mac.value.trim()){mac.value=m;mac.dispatchEvent(new Event('input',{bubbles:true}));}
+            }, true);
+            const serieRow=document.createElement('div');serieRow.className='lc-plume-serie';serieRow.append(serie,scan);
+            if(i)item.append(top);
+            item.append(serieRow,mac);listHost.append(item);
+          });
+        };
+        renderItems();
+        const add=document.createElement('button');add.type='button';add.className='lc-repeater-series-add';add.textContent='+ Agregar repetidor';add.onclick=()=>{pairs.push({serie:'',mac:''});renderItems();persistAndUpdate();listHost.lastElementChild?.querySelector('input')?.focus();};group.append(add);
+        lcModes.entries.push({index,label,multiline:true,state:()=>pairs.map(p=>({...p})),get:()=>pairs.filter(p=>p.serie.trim()||p.mac.trim()).map(p=>['SERIE REPETIDOR: '+lcRepeaterFieldText(p.serie),'MAC REPETIDOR: '+p.mac.trim().toUpperCase()].join('\n')).join('\n')});
+        return;
+      }
       if((key==='mesh'||key==='desactivacion_mesh')&&/^SERIE\s+REPETIDOR$/i.test(label)){
         const group=document.createElement('div');group.className='lc-repeater-series';
         const rowHost=document.createElement('div');rowHost.className='lc-repeater-series-list';group.append(rowHost);host.append(group);
@@ -6196,7 +6474,7 @@ container.setAttribute('data-darkreader-ignore', '');
           restore.append(add);optionalGroups.set(optional,{group,add});
         }
         const box=document.createElement('div');box.id='lc-tpl-gear-'+index+(/retirar/i.test(label)?'-remove':'');
-        if(['activacion','plan','reenvio'].includes(key)&&!/retirar/i.test(label))box.dataset.layout='plantillas';
+        if(['activacion','plan','reenvio','traslado','traslado_interno'].includes(key)&&!/retirar/i.test(label))box.dataset.layout='plantillas';
         box.dataset.addLabel=/retirar/i.test(label)?'+ Agregar retiro':/instalar/i.test(label)?'+ Agregar instalación':'+ Agregar equipo';group.append(box);host.append(group);
         const list=authEquipmentList(box,catalog,true,true);list.reset();
         const rows=()=>[...box.querySelectorAll('.lc-auth-equipment-row')];
@@ -6228,10 +6506,12 @@ container.setAttribute('data-darkreader-ignore', '');
       }
       const row=document.createElement('div');row.className='lc-template-field';
       const title=document.createElement('label');const field=document.createElement('input');field.className='lc-auth-input';field.id='lc-fill-'+index;field.autocomplete='off';field.value=typeof localDraft[index]==='string'?localDraft[index]:parts[2];
-      title.htmlFor=field.id;title.textContent=label;row.append(title,field);host.append(row);
+      title.htmlFor=field.id;title.textContent=label;row.append(title,field);
+      host.append(row);
       if(/SERIE|MAC|\bONT\b|\bUA\b/i.test(label)){
         const scan=document.createElement('button');scan.type='button';scan.className='lc-template-ocr';scan.textContent='🎯';scan.setAttribute('aria-label','Escanear equipo');scan.setAttribute('aria-pressed','false');scan.title='Arrastra un recuadro sobre la etiqueta; Esc para cancelar';
-        scan.onclick=()=>lcOpenOcr(field,/mac/i.test(label)?'MAC':/\bua\b/i.test(label)?'UA':'Serie',null,scan);row.append(scan);
+        scan.onclick=()=>lcOpenOcr(field,/mac/i.test(label)?'MAC':/\bua\b/i.test(label)?'UA':'Serie',null,scan);
+        row.append(scan);
       }
       lcModes.entries.push({index,label,state:()=>field.value,get:()=>/\b(?:REPETIDOR|MESH)\b/i.test(label) ? lcRepeaterFieldText(field.value) : field.value.trim()});
     });
@@ -6252,7 +6532,6 @@ container.setAttribute('data-darkreader-ignore', '');
   function lcInitTools() {
     const id=(x)=>document.getElementById(x);
     const locate=()=>{const key=lcCurrentTicket();return key?shyEnsureForm(key):null;};
-    id('lc-template-mode').onchange=e=>{lcModes.mode=e.target.value==='fields'?'fields':'simple';shyRender();};
     id('lc-toa-equipment-prepare').onclick=lcPrepareFromToa;
     id('lc-template-fallback').onchange=e=>{
       const f=locate();if(!lcCanEditFields(f))return;
@@ -6262,85 +6541,59 @@ container.setAttribute('data-darkreader-ignore', '');
       f.lcLocalTemplate=e.target.value||null;f.updated=Date.now();
       tplAutoFill(f);shySave();shyRender();
     };
-    const panel=id('lc-sac-panel'), toggle=id('lc-sac-toggle'), serial=id('lc-sac-serial'), filter=id('lc-sac-filter'), submit=id('lc-sac-search'), clearButton=id('lc-sac-clear'), scanButton=id('lc-sac-scan');
-    let rows=[], sequence=0, position=null, drag=null;
+    const panel=id('lc-sac-panel'), toggle=id('lc-sac-toggle'), serial=id('lc-sac-serial'), submit=id('lc-sac-search'), clearButton=id('lc-sac-clear'), scanButton=id('lc-sac-scan');
+    let rows=[], tableHtml='', cssText='', sequence=0;
     const sacStatus=(message,state='idle')=>{panel.dataset.status=state;lcShowStatus('lc-sac-status',message);};
-    const place=(x,y)=>{
-      const maxX=Math.max(4,innerWidth-panel.offsetWidth-4),maxY=Math.max(4,innerHeight-panel.offsetHeight-4);
-      position={x:Math.min(maxX,Math.max(4,x)),y:Math.min(maxY,Math.max(4,y))};
-      panel.style.left=position.x+'px';panel.style.top=position.y+'px';
+    // Abajo a la izquierda; si el widget de Lucario está a la izquierda, SAC va a la derecha.
+    const pinBottomLeft=()=>{
+      const widget=document.getElementById('lucario-container');
+      const r=widget?.getBoundingClientRect();
+      const widgetOnLeft=Boolean(r&&r.width&&r.left+r.width/2<=window.innerWidth/2);
+      panel.style.top='auto';
+      panel.style.bottom='8px';
+      panel.style.left=widgetOnLeft?'auto':'8px';
+      panel.style.right=widgetOnLeft?'8px':'auto';
     };
-    const reclamp=()=>{if(position&&panel.matches(':popover-open')&&!drag)place(position.x,position.y);};
-    const handle=id('lc-sac-handle');
-    handle.onpointerdown=e=>{
-      if(e.button!==0||!e.isPrimary||e.target.closest('button')||!position)return;
-      drag={id:e.pointerId,dx:e.clientX-position.x,dy:e.clientY-position.y};handle.setPointerCapture(e.pointerId);
-    };
-    handle.onpointermove=e=>{if(drag?.id===e.pointerId)place(e.clientX-drag.dx,e.clientY-drag.dy);};
-    handle.onlostpointercapture=()=>{drag=null;reclamp();};
-    handle.onpointercancel=()=>{drag=null;reclamp();};
-    window.addEventListener('resize',reclamp,{passive:true});
-    if(typeof ResizeObserver!=='undefined')new ResizeObserver(reclamp).observe(panel);
     const normalizeSacSerial=lcSacNormalizeSerial;
     serial.oninput=()=>{const value=normalizeSacSerial(serial.value);if(serial.value!==value)serial.value=value;};
     scanButton.onclick=()=>lcOpenOcr(serial,'Serie',null,scanButton,true);
-    const close=()=>{++sequence;drag=null;panel.hidePopover();toggle.setAttribute('aria-expanded','false');serial.value='';filter.value='';rows=[];paint();submit.disabled=false;sacStatus('Introduce una serie ONT.');toggle.focus();};
+    const close=()=>{++sequence;panel.hidePopover();toggle.setAttribute('aria-expanded','false');serial.value='';rows=[];paint();submit.disabled=false;sacStatus('Introduce una serie ONT.');toggle.focus();};
     const paint=()=>{
-      const body=id('lc-sac-body'), q=shyNorm(filter.value);body.replaceChildren();
-      for(const r of rows.filter(x=>shyNorm([x.date,x.action,x.status].join(' ')).includes(q))){
-        const tr=body.insertRow();
-        const action=tr.insertCell();
-        const entry=document.createElement('span');
-        entry.className='lc-sac-action';
-        action.append(entry);
-        const status=String(r.status||'').trim();
-        const key=shyNorm(status);
-        let color,label;
-        if(/^(?:failed|failure|error|fallido|fallida|rechazado|rechazada)$/.test(key)){
-          color='red';label='Fallido';
-        }else if(/^(?:success|successful|exito|exitoso|exitosa|completado|completada|correcto|correcta)$/.test(key)){
-          color='green';label='Exitoso';
+      const wrap=id('lc-sac-table-wrap'), view=id('lc-sac-view'), q='';
+      const shadow=view.shadowRoot||view.attachShadow({mode:'open'});
+      shadow.replaceChildren();
+      if(!rows.length||!tableHtml){wrap.hidden=true;return 0;}
+      const style=document.createElement('style');style.textContent=cssText;
+      const tpl=document.createElement('template');tpl.innerHTML=tableHtml;
+      shadow.append(style,tpl.content);
+      for(const tr of shadow.querySelectorAll('tbody tr')){
+        const failed=/FAILED|FALLIDO|ERROR/i.test(tr.textContent);
+        for(const img of tr.querySelectorAll('img')){
+          const hint=(img.alt+' '+img.title+' '+img.src);
+          const red=/fail|fall|error|rojo/i.test(hint)||(!/succ|exit|green|verde/i.test(hint)&&failed);
+          const path=red?'assets/status-light-red16.png':'assets/status-light-green16.png';
+          img.src=getAssetUrl(path)||path;img.alt=red?'Fallido':'Exitoso';img.width=12;img.height=12;
+          img.style.cssText='display:inline-block;vertical-align:middle;margin:0 2px 0 0;width:12px;height:12px';
         }
-        if(color){
-          const light=document.createElement('img');
-          const path='assets/status-light-'+color+'16.png';
-          light.src=getAssetUrl(path)||path;
-          light.className='lc-sac-state-light';
-          light.width=16;
-          light.height=16;
-          light.alt=label;
-          entry.append(light);
-        }else{
-          const badge=document.createElement('span');
-          badge.className='lc-sac-badge';
-          badge.textContent=status||'—';
-          entry.append(badge);
-        }
-        const name=document.createElement('span');
-        name.className='lc-sac-action-text';
-        name.textContent=r.action||'—';
-        entry.append(name);
-        tr.insertCell().textContent=r.date||'—';
       }
-      id('lc-sac-table').hidden=!body.rows.length;
-      id('lc-sac-filter-wrap').hidden=!rows.length;
-      return body.rows.length;
+      let n=0;
+      for(const tr of shadow.querySelectorAll('tbody tr')){const show=!q||shyNorm(tr.textContent).includes(q);tr.style.display=show?'':'none';if(show)n++;}
+      wrap.hidden=false;
+      return n;
     };
-    clearButton.onclick=()=>{++sequence;serial.value='';filter.value='';rows=[];paint();submit.disabled=false;sacStatus('Introduce una serie ONT.');serial.focus();};
+    clearButton.onclick=()=>{++sequence;serial.value='';rows=[];paint();submit.disabled=false;sacStatus('Introduce una serie ONT.');serial.focus();};
     toggle.onclick=()=>{
       if(panel.matches(':popover-open')){close();return;}
       if(isDisabledInThisTab)return;
       panel.showPopover();
-      const a=(toggle.closest('.lc-tool-row') || toggle).getBoundingClientRect();
-      place(position?.x??a.left-panel.offsetWidth-8,position?.y??a.top);
+      pinBottomLeft();
       toggle.setAttribute('aria-expanded','true');serial.focus();
     };
     id('lc-sac-close').onclick=close;panel.onkeydown=e=>{e.stopPropagation();if(e.key==='Escape'){e.preventDefault();close();}};
-    filter.oninput=()=>{const n=paint();if(rows.length)sacStatus(n?n+' de '+rows.length+' registros':'Ningún registro coincide con el filtro.',n?'ready':'empty');};
     panel.onsubmit=async e=>{
       e.preventDefault();if(submit.disabled||isDisabledInThisTab)return;
       const value=normalizeSacSerial(serial.value);
-      rows=[];filter.value='';paint();
+      rows=[];paint();
       if(!lcSacIsOntSerial(value)){sacStatus(value.length<15?'La serie ONT está incompleta.':'La serie debe tener 16 caracteres (algunas ZTE usan 15) e iniciar con 4 o 5.','error');return;}
       serial.value=value;submit.disabled=true;const q=++sequence;sacStatus('Consultando historial…','loading');
       let timer;
@@ -6351,7 +6604,7 @@ container.setAttribute('data-darkreader-ignore', '');
       clearTimeout(timer);
       if(q!==sequence)return;submit.disabled=false;
       if(!response?.ok){sacStatus(({no_tab:'Abre SAC e inicia sesión en otra pestaña de Edge.',auth:'La sesión de SAC no está activa.',unexpected:'No encontré una tabla de historial reconocible en SAC.',timeout:'SAC tardó demasiado. Revisa que la pestaña siga abierta e intenta otra vez.'})[response?.status]||'No se pudo consultar SAC en esta sesión.','error');return;}
-      rows=Array.isArray(response.rows)?response.rows:[];paint();sacStatus(rows.length?rows.length+' registros · hasta 25 resultados':'Sin registros para esa serie.',rows.length?'ready':'empty');
+      tableHtml=typeof response.html==='string'?response.html:'';cssText=typeof response.css==='string'?response.css:'';rows=Array.isArray(response.rows)?response.rows:[];paint();sacStatus(rows.length?rows.length+' registros · hasta 25 resultados':'Sin registros para esa serie.',rows.length?'ready':'empty');
     };
   }
 

@@ -41,6 +41,17 @@ async function lcRunAction(req,sender){
   if(!tab)return {ok:false,status:'no_tab'};
   const [result]=await chrome.scripting.executeScript({target:{tabId:tab.id},args:[serial,[...LC_SAC_ORIGINS]],func:async (serial,allowed)=>{
    if(!allowed.includes(location.origin)||!/^\/sac(?:\/|$)/i.test(location.pathname))return {ok:false,status:'no_tab'};
+     const sacCss=async doc=>{
+      let out='';
+      for(const l of [...doc.querySelectorAll('link[rel~=stylesheet]')].slice(0,10)){
+       const href=l.getAttribute('href');if(!href)continue;
+       let u;try{u=new URL(href,location.origin);}catch{continue;}
+       if(u.origin!==location.origin)continue;
+       const r=await fetch(u,{credentials:'same-origin',cache:'force-cache'}).catch(()=>null);
+       if(r?.ok)out+=(await r.text()).slice(0,400000)+'\n';
+      }
+      return out.slice(0,1500000);
+     };
      const parseHistory=doc=>{
       const simplify=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
       const val=el=>{let copy=el.cloneNode(true);copy.querySelectorAll('script,style,template,[hidden]').forEach(n=>n.remove());return copy.textContent.trim().replace(/\s+/g,' ').slice(0,140);};
@@ -49,8 +60,15 @@ async function lcRunAction(req,sender){
        const names=[...head.cells].map(val).map(simplify);
        const ai=names.findIndex(x=>/^(accion|action)/.test(x)),si=names.findIndex(x=>/^(estado|status)/.test(x)),di=names.findIndex(x=>/fecha|hora|time|date|modifica|modified/.test(x));
        if(ai<0||si<0)continue;
-       const rows=[...t.rows].filter(row=>row!==head&&row.cells.length>Math.max(ai,si,di)&&!row.querySelector('th')).slice(0,25).map(row=>({action:val(row.cells[ai]),status:val(row.cells[si]),date:di<0?'':val(row.cells[di])})).filter(r=>r.action||r.status);
-       return {rows};
+       const headers=[...head.cells].map(val);
+       const rows=[...t.rows].filter(row=>row!==head&&row.cells.length>Math.max(ai,si)&&!row.querySelector('th')).slice(0,25).map(row=>({cells:[...row.cells].map(val),actionIndex:ai,action:val(row.cells[ai]),status:val(row.cells[si]),date:di<0?'':val(row.cells[di])})).filter(r=>r.action||r.status);
+       const clone=t.cloneNode(true);
+       clone.querySelectorAll('script,style,link,template,noscript').forEach(n=>n.remove());
+       clone.querySelectorAll('*').forEach(el=>{
+        [...el.attributes].forEach(a=>{if(/^on/i.test(a.name)||/^javascript:/i.test(a.value.trim()))el.removeAttribute(a.name);});
+        for(const a of ['src','href'])if(el.hasAttribute(a))try{el.setAttribute(a,new URL(el.getAttribute(a),location.origin).href);}catch{}
+       });
+       return {headers,rows,html:clone.outerHTML.slice(0,400000)};
       }
       if(/no (?:se encontraron|hay) (?:registros|resultados)|no records found|0 registros/.test(simplify(doc.body?.textContent)))return {rows:[]};
       return null;
@@ -61,7 +79,7 @@ async function lcRunAction(req,sender){
       ||new URLSearchParams(location.search).get('criteria')?.trim().toUpperCase();
      if(currentCriteria===serial){
       const current=parseHistory(document);
-      if(current?.rows.length)return {ok:true,rows:current.rows};
+      if(current?.rows.length)return {ok:true,rows:current.rows,html:current.html,css:await sacCss(document)};
      }
    const u=new URL('/sac/HistorySearch.action',location.origin);
    u.search=new URLSearchParams({searchSubmit:'true',advancedSearch:'false',lastSearchWasAdvanced:'',criteria:serial,pageSize:'25',offset:'1'});
@@ -76,7 +94,7 @@ async function lcRunAction(req,sender){
    const doc=new DOMParser().parseFromString(markup,'text/html');
    if(/\/login/i.test(res.url)||doc.querySelector('input[type=password]'))return {ok:false,status:'auth'};
      const parsed=parseHistory(doc);
-     return parsed?{ok:true,rows:parsed.rows}:{ok:false,status:'unexpected'};
+     return parsed?{ok:true,rows:parsed.rows,html:parsed.html,css:await sacCss(doc)}:{ok:false,status:'unexpected'};
   }});
   return result?.result||{ok:false,status:'no_response'};
  }
@@ -89,7 +107,8 @@ async function lcRunAction(req,sender){
   return (await chrome.runtime.sendMessage({
    ocrSpaceKey:LUCARIO_OCR_SPACE_KEY,
    action:'lucarioLocalOcrEngine',mime:req.mime,base64:req.base64,kind:req.kind,
-   equipmentType:/^[A-Z0-9 ]{0,24}$/.test(String(req.equipmentType||''))?String(req.equipmentType||''):''
+   equipmentType:/^[A-Z0-9 ]{0,24}$/.test(String(req.equipmentType||''))?String(req.equipmentType||''):'',
+   plume:req.plume===true
   }))||{ok:false};
  }
  if(req.action==='lcReadOcrPhoto'){

@@ -84,9 +84,10 @@
   height: 32px;
   object-fit: contain;
   padding: 3px;
-  background: rgba(8, 12, 26, 0.85);
-  border-radius: 50%;
-  box-shadow: 0 0 0 2px rgba(40, 212, 255, 0.55), 0 0 16px rgba(40, 212, 255, 0.4);
+  background: transparent;
+  border-radius: 0;
+  overflow: visible;
+  box-shadow: none;
 }
 .lc-title-text {
   font-size: 14px;
@@ -453,14 +454,18 @@
   cursor: pointer;
 }
 .lucario-widget.lc-cube-mode:hover { transform: scale(1.06); }
+.lucario-widget.lc-cube-mode { overflow: visible !important; }
 .lucario-widget.lc-cube-mode .lc-header,
 .lucario-widget.lc-cube-mode .lc-body { display: none !important; }
 .lc-mini-cube { display: none; width: 100%; height: 100%; position: relative; align-items: center; justify-content: center; user-select: none; }
 .lucario-widget.lc-cube-mode .lc-mini-cube { display: flex !important; }
-.lc-cube-icon { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
-.lc-cube-dot { position: absolute; top: 2px; right: 2px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--c-bg); }
+.lc-cube-icon { width: 100%; height: 100%; object-fit: contain; border-radius: 0; overflow: visible; }
+.lc-cube-dot { position: absolute; top: 2px; right: 2px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--c-bg); z-index: 2; }
 .lc-cube-dot.active { background: var(--c-ok); box-shadow: 0 0 8px var(--c-ok); }
 .lc-cube-dot.paused { background: var(--c-warn); }
+.lc-cube-dot.disabled { background: #ff4d5e; box-shadow: 0 0 8px #ff4d5e; }
+.lc-btn-disable-tab.is-off { color: var(--c-bad); border-color: rgba(255, 107, 129, 0.4); background: rgba(255, 107, 129, 0.14); }
+.lc-btn-disable-tab.is-off::before { background: var(--c-bad); box-shadow: 0 0 8px var(--c-bad); }
 
 /* ---------- Pastilla "No activo" ---------- */
 .lucario-disabled-pill {
@@ -1587,7 +1592,7 @@ body.lc-ocr-picking img {cursor:crosshair!important;}
 .lc-inline-sac{min-width:0;border:1px solid #31536c;border-radius:6px;background:#10243a;color:#d7eafa;font:11px/1.35 system-ui,sans-serif}
 .lc-inline-sac[hidden]{display:none!important}
 .lc-inline-sac summary{padding:6px 8px;color:#9edff7;font-weight:750;cursor:pointer;list-style-position:inside}
-.lc-inline-sac-output{display:grid;gap:4px;max-height:132px;overflow-y:auto;overscroll-behavior:contain;padding:0 7px 7px;color:#c8d9ea;font-size:10px;scrollbar-width:thin;scrollbar-color:#4a7192 #12243a}
+.lc-inline-sac-output{display:grid;gap:4px;max-height:132px;overflow-y:auto;overscroll-behavior:contain;padding:0 7px 7px;color:#c8d9ea;font-size:12px;scrollbar-width:thin;scrollbar-color:#4a7192 #12243a}
 .lc-inline-sac-entry{display:grid;grid-template-columns:16px minmax(0,1fr);align-items:start;gap:6px;padding:5px;border-radius:5px;background:#1a2d43}
 .lc-inline-sac-light{display:block;width:16px;height:16px;object-fit:contain;margin-top:1px}
 .lc-inline-sac-text{display:grid;min-width:0;gap:2px}
@@ -1622,7 +1627,7 @@ body.lc-ocr-picking img {cursor:crosshair!important;}
 #lc-template-assist .lc-cintillo-remove-item:disabled{opacity:.45;cursor:not-allowed}
 
 /* Historial SAC: mismo comportamiento flotante que EMTA, con resultados legibles. */
-#lc-sac-panel{width:min(440px,calc(100vw - 8px));padding:10px;background:#132236;border-color:#426a87;border-radius:11px;box-shadow:0 14px 45px #0009}
+#lc-sac-panel{width:min(336px,calc(100vw - 8px));padding:10px;background:#132236;border-color:#426a87;border-radius:11px;box-shadow:0 14px 45px #0009}
 #lc-sac-panel .lc-sac-handle{position:sticky;top:-10px;z-index:1;cursor:grab;touch-action:none;user-select:none;padding:9px 8px;border-radius:7px;background:#1b314b;border:1px solid #3d6480}
 #lc-sac-panel .lc-sac-handle:active{cursor:grabbing}
 #lc-sac-panel .lc-sac-handle small{display:block;margin-top:2px;color:#acc5d8;font-size:10px;font-weight:500}
@@ -1695,8 +1700,10 @@ body.lc-ocr-picking img {cursor:crosshair!important;}
 #lc-sac-panel[data-status=error] #lc-sac-status{background:#37283b;color:#ffd2d9;border-left-color:#f288a1}
 #lc-sac-panel[data-status=empty] #lc-sac-status{color:#f8dda3;border-left-color:#d6af63}
 #lc-sac-panel .lc-sac-scroll{margin-top:7px;background:#101c30;border:1px solid #253b57;border-radius:7px}
-#lc-sac-panel .lc-sac-scroll:has(table[hidden]){display:none}
+#lc-sac-panel #lc-sac-table-wrap[hidden]{display:none}
 #lc-sac-table thead th{background:#1b324f;color:#bde6ff}
+#lc-sac-table{width:max-content;min-width:100%}
+#lc-sac-table th,#lc-sac-table td{white-space:nowrap;overflow-wrap:normal}
 
 /* 2.6.7 · Una sola fila para los equipos previstos. */
 #lc-toa-equipment{margin:3px 0 5px;padding:3px 5px;border-radius:5px}
@@ -1721,7 +1728,6 @@ img.lc-ocr-photo-highlight{outline:2px solid #8ee8ff!important;outline-offset:2p
 .lc-sac-open-tip{margin:5px 0;font-size:11px;opacity:.9}
 .lc-sac-badge{display:inline-flex;align-items:center;gap:5px;min-height:20px;padding:2px 7px;border-radius:5px;font-size:10px;line-height:1.25;font-weight:750;letter-spacing:.02em;white-space:nowrap}
 
-#lc-sac-table th:first-child{width:64%}
 .lc-sac-action{display:flex;align-items:center;gap:6px}
 .lc-sac-action-text{min-width:0;overflow-wrap:anywhere}
 .lc-sac-state-light{display:block;flex:0 0 16px;width:16px;height:16px;max-width:none;margin:0}
@@ -1737,12 +1743,21 @@ img.lc-ocr-photo-highlight{outline:2px solid #8ee8ff!important;outline-offset:2p
 /* Equipos con la estructura de Plantillas: equipo principal con selector HFC/FTTH, + Deco y + Repetidor. */
 #lc-template-assist .lc-eq-plantillas .lc-eq-heading{grid-column:1/-1;order:-3;color:var(--lc-ink);font-size:11px;font-weight:750;letter-spacing:.04em;text-transform:uppercase}
 #lc-template-assist .lc-eq-plantillas .lc-eq-tech{grid-column:1/-1;order:-2;display:grid;grid-template-columns:1fr 1fr;gap:5px}
-#lc-template-assist .lc-eq-plantillas .lc-eq-tech button{min-height:34px;border:1px solid #3b627e;border-radius:7px;background:#182e43;color:var(--lc-ink);font:700 12px/1.2 system-ui,sans-serif;cursor:pointer}
+#lc-template-assist .lc-eq-plantillas .lc-eq-tech button{height:30px;min-height:30px;padding:0 8px;box-sizing:border-box;border:1px solid #3b627e;border-radius:7px;background:#182e43;color:var(--lc-ink);font:700 12px/1.2 system-ui,sans-serif;cursor:pointer}
 #lc-template-assist .lc-eq-plantillas .lc-eq-tech button[aria-pressed="true"]{background:#1b6f8f;border-color:#81d4ee;color:#fff}
 #lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row:not([data-role="deco"])>select:nth-of-type(1),
 #lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row[data-role="repetidor"]>select:nth-of-type(1){display:none}
 #lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row:not([data-role="main"]) .lc-eq-tech{display:none}
 #lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row[data-role="main"]>button[aria-label="Quitar este equipo"]{display:none}
 #lc-template-assist .lc-eq-addbar{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:4px}
-#lc-template-assist .lc-eq-add{min-height:30px;border:1px dashed #3b627e;border-radius:7px;background:#182e43;color:var(--lc-accent);font:700 12px/1.2 system-ui,sans-serif;cursor:pointer}
+#lc-template-assist .lc-eq-add{height:30px;min-height:30px;padding:0 8px;box-sizing:border-box;border:1px dashed #3b627e;border-radius:7px;background:#182e43;color:var(--lc-accent);font:700 12px/1.2 system-ui,sans-serif;cursor:pointer}
 .lc-template-field[hidden]{display:none!important}
+.lc-plume-group{display:grid;gap:6px;padding:8px;margin:6px 0;border:1px solid #2c4a63;border-radius:8px;background:#132538}
+.lc-plume-item{display:grid;gap:6px;padding:8px;border:1px solid #2c4a63;border-radius:8px;background:#0f1d2d}
+.lc-plume-top{display:flex;justify-content:flex-end;gap:6px}
+.lc-plume-serie{display:flex;gap:6px;align-items:center}
+.lc-plume-serie .lc-auth-input{flex:1;min-width:0}
+#lc-sac-panel{left:8px;top:auto;bottom:8px}
+#lc-sac-panel .lc-sac-handle{cursor:default}
+#lc-sac-panel .lc-sac-handle{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#lc-sac-panel #lc-sac-close{margin-left:auto;flex:0 0 auto}
