@@ -1575,8 +1575,8 @@ body.lc-ocr-picking img {cursor:crosshair!important;}
 #lc-template-assist .lc-auth-equipment-row>.lc-auth-input,#lc-template-assist .lc-auth-equipment-row>.tpl-select{grid-column:1/-1}
 #lc-template-assist .lc-auth-equipment-row>.lc-inline-sac,#lc-auth-modal .lc-auth-equipment-row>.lc-inline-sac{grid-column:1/-1}
 /* Botón 🎯 junto al número de serie (primera fila), en lugar de debajo del modelo */
-#lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row>input[aria-label="Serie o MAC"]{grid-column:1;grid-row:3}
-#lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row>.lc-template-ocr{grid-column:2;grid-row:3;justify-self:stretch;align-self:stretch}
+#lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row>input[aria-label="Serie o MAC"]{grid-column:1;grid-row:2}
+#lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row>.lc-template-ocr{grid-column:2;grid-row:2;justify-self:stretch;align-self:stretch}
 /* Retirar / instalar: 🎯 al lado de Quitar, con el serial a todo el ancho */
 #lc-template-assist .lc-auth-equipment-row:not([data-role]):has(>.lc-template-ocr){grid-template-columns:minmax(0,1fr) 36px}
 #lc-template-assist .lc-auth-equipment-row:not([data-role]):has(>.lc-template-ocr)>input[aria-label="Serie o MAC"]{grid-column:1;grid-row:1}
@@ -1750,6 +1750,7 @@ img.lc-ocr-photo-highlight{outline:2px solid #8ee8ff!important;outline-offset:2p
 #lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row:not([data-role="main"]) .lc-eq-tech{display:none}
 #lc-template-assist .lc-eq-plantillas .lc-auth-equipment-row[data-role="main"]>button[aria-label="Quitar este equipo"]{display:none}
 #lc-template-assist .lc-eq-addbar{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:4px}
+#lc-template-assist .lc-eq-addbar [hidden]{display:none!important}
 #lc-template-assist .lc-eq-add{height:30px;min-height:30px;padding:0 8px;box-sizing:border-box;border:1px dashed #3b627e;border-radius:7px;background:#182e43;color:var(--lc-accent);font:700 12px/1.2 system-ui,sans-serif;cursor:pointer}
 .lc-template-field[hidden]{display:none!important}
 .lc-plume-group{display:grid;gap:6px;padding:8px;margin:6px 0;border:1px solid #2c4a63;border-radius:8px;background:#132538}

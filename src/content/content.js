@@ -4918,6 +4918,15 @@
     // Las filas son las mismas de siempre (serie, UA, tipo, modelo), así que el guardado y la lectura no cambian.
     const plantillas = container.dataset.layout === 'plantillas';
     let addRowForType = null;
+    const tipBtns = []; // botones EMTA y ONT de la barra inferior
+    // EMTA y ONT solo se ofrecen cuando no hay equipo activado ni Deco/Repetidor agregado.
+    const syncTips = () => {
+      const main = rows.firstElementChild;
+      const picked = Boolean(main?.children[2]?.value);
+      const extra = [...rows.children].slice(1).some(r => Boolean(r.children[2]?.value));
+      if (main) main.hidden = !picked;
+      for (const b of tipBtns) b.hidden = picked || extra;
+    };
     // En la presentación de Plantillas una fila sin serie, UA ni modelo no cuenta: no sale en la plantilla ni se valida.
     const blankRow = row => plantillas && ![...row.children].slice(0,4).some(el => String(el.value || '').trim() && el !== row.children[2]);
     if (plantillas) {
@@ -4925,6 +4934,19 @@
       add.hidden = true;
       const bar = document.createElement('div');
       bar.className = 'lc-eq-addbar';
+      // Las cuatro opciones van juntas: EMTA y ONT eligen el equipo activado; Deco y Repetidor agregan filas.
+      const pickMain = value => {
+        const main = rows.firstElementChild;
+        const sel = main?.querySelector('select');
+        if (!sel) return;
+        sel.value = value; sel.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      for (const [label, value] of [['EMTA','EMTA'],['ONT','ONT']]) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'lc-eq-add'; b.textContent = label;
+        b.onclick = () => pickMain(value);
+        tipBtns.push(b); bar.append(b);
+      }
       for (const [label, kind] of [['+ Deco','deco'],['+ Repetidor','repetidor']]) {
         const b = document.createElement('button');
         b.type = 'button'; b.className = 'lc-eq-add'; b.textContent = label;
@@ -4963,21 +4985,26 @@
       const inlineSacActions=inlineSac?lcInitInlineSac(inlineSac,serial):null;
       const syncRole = () => {
         if (!plantillas) return;
+        // El desplegable de modelo aparece solo cuando ya se eligió EMTA/ONT (o Deco/Repetidor).
+        model.hidden = !type.value;
         const first = rows.firstElementChild === row;
         row.dataset.role = first ? 'main' : type.value === 'REPETIDOR' ? 'repetidor' : type.value.startsWith('DECO') ? 'deco' : 'main';
-        if (heading) heading.textContent = row.dataset.role === 'main' ? 'Equipo activado' : row.dataset.role === 'deco' ? 'Deco' : 'Repetidor';
-        for (const [b, value] of techButtons) b.setAttribute('aria-pressed', String(type.value === value));
+        // Título del bloque: EMTA u ONT para el equipo activado; Deco o Repetidor para las demás filas.
+        if (heading) heading.textContent = row.dataset.role === 'main' ? (type.value === 'ONT' ? 'ONT' : type.value === 'EMTA' ? 'EMTA' : 'Equipo activado') : row.dataset.role === 'deco' ? 'Deco' : 'Repetidor';
+        if (row.dataset.role === 'main') {
+          // Equipo activado: oculto hasta elegir EMTA u ONT. Al elegir uno, la barra oculta ambas opciones.
+          const picked = Boolean(type.value);
+          remove.style.display = picked ? 'block' : 'none';
+        } else {
+          row.hidden = false;
+          remove.style.display = 'block';
+        }
+        syncTips();
       };
-      let heading = null; const techButtons = [];
+      let heading = null;
       if (plantillas) {
         heading = document.createElement('span'); heading.className = 'lc-eq-heading';
-        const tech = document.createElement('div'); tech.className = 'lc-eq-tech';
-        for (const [label, value] of [['HFC EMTA','EMTA'],['FTTH ONT','ONT']]) {
-          const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.setAttribute('aria-pressed','false');
-          b.onclick = () => { type.value = value; type.dispatchEvent(new Event('change', { bubbles: true })); };
-          techButtons.push([b, value]); tech.append(b);
-        }
-        row.append(heading, tech);
+        row.append(heading);
       }
       function showDecoFields() {
         ua.hidden = type.value !== 'DECO HFC';
@@ -5032,7 +5059,11 @@
         update();
       };
       type.onchange = () => { pinned = !!type.value; update(); };
-      remove.onclick = () => { row.remove(); if (!rows.children.length) addRow(); };
+      remove.onclick = () => {
+        // En Equipo activado, "Quitar" deja la fila sin elegir para volver a ver EMTA y ONT.
+        if (plantillas && row.dataset.role === 'main') { type.value = ''; serial.value = ''; ua.value = ''; type.dispatchEvent(new Event('change', { bubbles: true })); return; }
+        row.remove(); if (!rows.children.length) addRow(); syncTips();
+      };
       if (allowOcr) {
         const scan=document.createElement('button');scan.type='button';scan.className='lc-template-ocr';scan.textContent='🎯';scan.setAttribute('aria-label','Escanear equipo');scan.setAttribute('aria-pressed','false');scan.title='Arrastra un recuadro sobre la etiqueta; Esc para cancelar';
         scan.onclick=()=>lcOpenOcr(serial,type.value==='EMTA'?'MAC':type.value?'Serie':'equipo',ua,scan);row.append(scan);
@@ -6474,7 +6505,8 @@ container.setAttribute('data-darkreader-ignore', '');
           restore.append(add);optionalGroups.set(optional,{group,add});
         }
         const box=document.createElement('div');box.id='lc-tpl-gear-'+index+(/retirar/i.test(label)?'-remove':'');
-        if(['activacion','plan','reenvio','traslado','traslado_interno'].includes(key)&&!/retirar/i.test(label))box.dataset.layout='plantillas';
+        // Cambio de plan usa la distribución simple (serie + 🎯, Quitar a todo el ancho), sin EMTA/ONT ni Deco/Repetidor.
+        if(['activacion','reenvio','traslado','traslado_interno'].includes(key)&&!/retirar/i.test(label))box.dataset.layout='plantillas';
         box.dataset.addLabel=/retirar/i.test(label)?'+ Agregar retiro':/instalar/i.test(label)?'+ Agregar instalación':'+ Agregar equipo';group.append(box);host.append(group);
         const list=authEquipmentList(box,catalog,true,true);list.reset();
         const rows=()=>[...box.querySelectorAll('.lc-auth-equipment-row')];
