@@ -304,6 +304,35 @@
   font-variant-numeric: tabular-nums;
 }
 .shy-status[data-state="waiting"] { background: rgba(255, 184, 77, 0.14); color: var(--c-warn); }
+/* Anillo de 3 min: se vacía mientras corre la cuenta (--ring va de 1 a 0) */
+@property --ring { syntax: "<number>"; inherits: true; initial-value: 1; }
+.shy-status { transition: --ring 0.4s linear; }
+.shy-status[data-state="waiting"] { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.shy-status[data-state="waiting"]::before {
+  content: ""; flex: 0 0 auto; width: 18px; height: 18px; border-radius: 50%;
+  background: conic-gradient(var(--c-warn) calc(var(--ring) * 360deg), rgba(255, 255, 255, 0.14) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+}
+@media (prefers-reduced-motion: reduce) { .shy-status { transition: none; } }
+/* Otros tickets con cuenta de 3 min en marcha (abajo del panel de cierre) */
+.shy-pending { margin-top: 10px; display: flex; flex-direction: column; gap: 5px; }
+.shy-pending[hidden] { display: none; }
+.shy-pending-title { font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-muted, rgba(255, 255, 255, 0.55)); }
+.shy-pending-item {
+  display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 999px;
+  background: rgba(255, 184, 77, 0.12); color: var(--c-warn);
+  font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+  transition: --ring 0.4s linear;
+}
+.shy-pending-item::before {
+  content: ""; flex: 0 0 auto; width: 14px; height: 14px; border-radius: 50%;
+  background: conic-gradient(var(--c-warn) calc(var(--ring) * 360deg), rgba(255, 255, 255, 0.14) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2.5px));
+}
+.shy-pending-time { margin-left: auto; }
+@media (prefers-reduced-motion: reduce) { .shy-pending-item { transition: none; } }
 .shy-status[data-state="closing"] { background: rgba(40, 212, 255, 0.12); color: var(--c-cyan); }
 .shy-status[data-state="closed"] { background: rgba(67, 230, 168, 0.14); color: var(--c-ok); }
 .shy-status[data-state="replied"] { background: rgba(165, 139, 255, 0.15); color: var(--c-violet); }
@@ -515,6 +544,16 @@
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
 }
 #lc-toast.lc-toast-show { opacity: 1; transform: translateY(0); }
+/* Bloques de equipos (EMTA, ONT, Deco, Repetidor): entran en cascada al mostrarse */
+@keyframes lcRowIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+#lc-template-assist .lc-auth-equipment-row:not([hidden]) { animation: lcRowIn 0.35s cubic-bezier(0.32, 0.72, 0, 1) both; }
+#lc-template-assist .lc-eq-addbar .lc-eq-add { animation: lcRowIn 0.35s cubic-bezier(0.32, 0.72, 0, 1) both; }
+#lc-template-assist .lc-eq-addbar .lc-eq-add:nth-child(2) { animation-delay: 0.05s; }
+#lc-template-assist .lc-eq-addbar .lc-eq-add:nth-child(3) { animation-delay: 0.1s; }
+#lc-template-assist .lc-eq-addbar .lc-eq-add:nth-child(4) { animation-delay: 0.15s; }
+@media (prefers-reduced-motion: reduce) {
+  #lc-template-assist .lc-auth-equipment-row, #lc-template-assist .lc-eq-addbar .lc-eq-add { animation: none; }
+}
 .lc-toast-info { box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(40, 212, 255, 0.35) !important; }
 .lc-toast-success { box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(67, 230, 168, 0.5) !important; }
 .lc-toast-warning { box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 184, 77, 0.55) !important; }

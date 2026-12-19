@@ -3950,12 +3950,46 @@
   // Únicamente para el HTML local; nunca expone controles de consulta en Laraigo.
   if (location.protocol === 'file:') window.__lucarioSimRefreshToa = (sot) => lcToaLookup(sot, true);
 
+  // Otros tickets con la cuenta de 3 min en marcha: se muestran abajo mientras gestionas el chat actual.
+  function shyRenderPending(currentTicket) {
+    const box = document.getElementById('shy-pending');
+    if (!box) return;
+    const now = Date.now();
+    const items = [];
+    for (const g of closureFormsByTicket.values()) {
+      if (String(g.ticketnum) === String(currentTicket)) continue;
+      if (g.state !== 'waiting' || !g.qStart || g.cancelled) continue;
+      const left = g.qStart + CUSTOMER_REPLY_TIMEOUT_MS + CLOSURE_TIMER_MARGIN_MS - now;
+      items.push({ num: g.ticketnum, left });
+    }
+    items.sort((a, b) => a.left - b.left);
+    box.hidden = items.length === 0;
+    if (!items.length) { box.replaceChildren(); return; }
+    const title = document.createElement('div');
+    title.className = 'shy-pending-title';
+    title.textContent = 'Por cerrarse';
+    const rows = items.map(({ num, left }) => {
+      const row = document.createElement('div');
+      row.className = 'shy-pending-item';
+      row.style.setProperty('--ring', String(Math.max(0, Math.min(1, left / CUSTOMER_REPLY_TIMEOUT_MS))));
+      const label = document.createElement('span');
+      label.textContent = `#${num}`;
+      const time = document.createElement('span');
+      time.className = 'shy-pending-time';
+      time.textContent = shyFmt(left);
+      row.append(label, time);
+      return row;
+    });
+    box.replaceChildren(title, ...rows);
+  }
+
   function shyRender() {
     const card = document.getElementById('shy-card');
     if (!card) return;
     const sel = reduxSelectedTicketNum || getCurrentTicketNumber() || null;
     const f = sel ? shyEnsureForm(sel) : null;
     const $ = (id) => document.getElementById(id);
+    shyRenderPending(f ? f.ticketnum : null);
     if (f) tplAutoFill(f);
     lcRenderRejection(f);
     tplRenderPext(f);
@@ -3994,6 +4028,11 @@
       closureCurrentTicket = f.ticketnum;
       $('shy-status').textContent = shyStatusText(f);
       $('shy-status').dataset.state = f.state;
+      // Anillo de 3 min: fracción de tiempo que queda (1 = recién enviado, 0 = vencido).
+      if (f.state === 'waiting' && f.qStart) {
+        const left = f.qStart + CUSTOMER_REPLY_TIMEOUT_MS + CLOSURE_TIMER_MARGIN_MS - Date.now();
+        $('shy-status').style.setProperty('--ring', String(Math.max(0, Math.min(1, left / CUSTOMER_REPLY_TIMEOUT_MS))));
+      }
       const finished = f.state === 'closing' || f.state === 'closed';
       $('shy-close').disabled = finished || !shyIsComplete(f);
       $('shy-cancel').disabled = finished;
@@ -5891,6 +5930,7 @@ container.setAttribute('data-darkreader-ignore', '');
             <button class="shy-btn shy-btn-yes" id="shy-confirm-yes">Sí</button>
             <button class="shy-btn shy-btn-no" id="shy-confirm-no">No</button>
           </div>
+          <div class="shy-pending" id="shy-pending" hidden aria-live="off"></div>
         </div>
       </div>
     `;
