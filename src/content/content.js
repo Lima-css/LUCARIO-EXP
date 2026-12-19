@@ -3019,6 +3019,65 @@
   }
 
   // ==========================================
+  // EFECTO GENIE (minimizar y restaurar)
+  // Recorta el widget con clip-path: la ventana se estrecha hacia la burbuja.
+  // Limitación: el recorte no puede salir de la caja del widget.
+  // ==========================================
+  function genieFrames(w, h, neckX) {
+    const N = 8, steps = 16, neck = 7;
+    const frames = [];
+    for (let f = 0; f <= steps; f++) {
+      const s = f / steps;
+      const pts = [];
+      const edge = (side) => {
+        for (let k = 0; k <= N; k++) {
+          const v = k / N; // 0 arriba, 1 abajo
+          // La parte de abajo se contrae primero y la de arriba al final: genera la curva.
+          const lp = Math.min(1, Math.max(0, s * 1.6 - (1 - v) * 0.6));
+          const e = lp * lp * (3 - 2 * lp);
+          const baseX = side < 0 ? 0 : w;
+          const x = baseX + (neckX + side * neck - baseX) * e;
+          const y = v * h + (h - v * h) * e * 0.9;
+          pts.push([x, y]);
+        }
+      };
+      edge(-1);                       // lado izquierdo, de arriba abajo
+      const keep = pts.length;
+      edge(1);                        // lado derecho, de abajo arriba
+      const rightPts = pts.splice(keep).reverse();
+      const all = pts.concat(rightPts);
+      const clip = `polygon(${all.map(([x, y]) => `${x.toFixed(1)}px ${y.toFixed(1)}px`).join(',')})`;
+      const opacity = s < 0.7 ? 1 : Math.max(0, 1 - (s - 0.7) / 0.3);
+      frames.push({ clipPath: clip, opacity });
+    }
+    return frames;
+  }
+  const genieReduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function genieMinimize(container) {
+    if (!container || genieReduced() || container.classList.contains('lc-cube-mode')) return setMinimizedToCube(true);
+    const r = container.getBoundingClientRect();
+    const onRight = r.left + r.width / 2 > window.innerWidth / 2;
+    const anim = container.animate(genieFrames(r.width, r.height, onRight ? r.width - 26 : 26), { duration: 520, easing: 'linear', fill: 'forwards' });
+    anim.onfinish = () => { setMinimizedToCube(true); anim.cancel(); };
+  }
+
+  function genieRestore(container) {
+    if (!container || genieReduced() || !container.classList.contains('lc-cube-mode')) return setMinimizedToCube(false);
+    const r0 = container.getBoundingClientRect();
+    const onRight = r0.left + r0.width / 2 > window.innerWidth / 2;
+    container.classList.add('lc-genie');   // sin transiciones CSS durante el efecto
+    setMinimizedToCube(false);
+    requestAnimationFrame(() => {
+      const r1 = container.getBoundingClientRect();
+      const frames = genieFrames(r1.width, r1.height, onRight ? r1.width - 26 : 26).reverse();
+      const anim = container.animate(frames, { duration: 520, easing: 'linear' });
+      anim.onfinish = () => container.classList.remove('lc-genie');
+      anim.oncancel = () => container.classList.remove('lc-genie');
+    });
+  }
+
+  // ==========================================
   // MINIMIZADO A "CUADRITO"
   // ==========================================
   function setMinimizedToCube(minimized) {
@@ -5860,7 +5919,7 @@ container.setAttribute('data-darkreader-ignore', '');
     const dragHandle = container.querySelector('#lc-drag-handle');
 
     collapseBtn.addEventListener('click', () => {
-      setMinimizedToCube(true);
+      genieMinimize(container);
     });
 
     disableTabBtn.addEventListener('click', () => {
@@ -5870,7 +5929,7 @@ container.setAttribute('data-darkreader-ignore', '');
 
     makeWidgetDraggable(container, dragHandle);
     makeWidgetDraggable(container, miniCube, () => {
-      setMinimizedToCube(false);
+      genieRestore(container);
     });
 
     // Un formulario más alto nunca empuja la cabecera fuera de la pantalla.
