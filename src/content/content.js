@@ -3054,26 +3054,76 @@
   }
   const genieReduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  // Estilo del minimizado: 'deslizar' (por defecto: el widget sale por el borde del lado donde está) u otro alternativo.
+  // Se cambia con localStorage.lucario_anim_style = genie | escala | resorte | circulo | giro3d | disolver | deslizar
+  const ANIM_STYLES = ['genie', 'escala', 'resorte', 'circulo', 'giro3d', 'disolver', 'deslizar'];
+  const animStyle = () => { const s = localStorage.getItem('lucario_anim_style'); return ANIM_STYLES.includes(s) ? s : 'deslizar'; };
+  function animFrames(w, h, neckX, onRight) {
+    const style = animStyle();
+    if (style === 'genie') return genieFrames(w, h, neckX);
+    const dx = neckX - w / 2, dy = h - 26 - h / 2;       // hacia la burbuja
+    const toCube = `translate(${dx}px, ${dy}px)`;
+    switch (style) {
+      case 'escala': return [{ transform: 'none', opacity: 1 }, { transform: `${toCube} scale(.12)`, opacity: 0 }];
+      case 'resorte': return [{ transform: 'none', opacity: 1 }, { transform: 'scale(1.06)', opacity: 1, offset: 0.25 }, { transform: `${toCube} scale(.1)`, opacity: 0 }];
+      case 'circulo': {
+        const cx = (neckX / w * 100).toFixed(1), cy = ((h - 26) / h * 100).toFixed(1);
+        return [{ clipPath: `circle(150% at ${cx}% ${cy}%)`, opacity: 1 }, { clipPath: `circle(0% at ${cx}% ${cy}%)`, opacity: 0 }];
+      }
+      case 'giro3d': return [{ transform: 'perspective(700px) rotateY(0deg)', opacity: 1 }, { transform: `perspective(700px) rotateY(${onRight ? 80 : -80}deg) ${toCube} scale(.3)`, opacity: 0 }];
+      case 'disolver': return [{ filter: 'blur(0px)', opacity: 1, transform: 'none' }, { filter: 'blur(12px)', opacity: 0, transform: 'scale(.9)' }];
+      default: return [{ transform: 'none', opacity: 1 }, { transform: `translateX(${onRight ? window.innerWidth : -window.innerWidth}px)`, opacity: 0 }]; // deslizar
+    }
+  }
+  const animEasing = () => animStyle() === 'genie' ? 'linear' : 'cubic-bezier(0.32, 0.72, 0, 1)';
+
+  // Mientras corre el efecto, el transform/clip-path del widget falsea su tamaño: no se limita su posición.
+  let genieBusy = false;
+
   function genieMinimize(container) {
     if (!container || genieReduced() || container.classList.contains('lc-cube-mode')) return setMinimizedToCube(true);
     const r = container.getBoundingClientRect();
     const onRight = r.left + r.width / 2 > window.innerWidth / 2;
-    const anim = container.animate(genieFrames(r.width, r.height, onRight ? r.width - 26 : 26), { duration: 520, easing: 'linear', fill: 'forwards' });
-    anim.onfinish = () => { setMinimizedToCube(true); anim.cancel(); };
+    genieBusy = true;
+    const anim = container.animate(animFrames(r.width, r.height, onRight ? r.width - 26 : 26, onRight), { duration: 520, easing: animEasing(), fill: 'forwards' });
+    // Cancelar antes de medir: transform/clip-path del efecto alterarían la posición del cubo.
+    anim.onfinish = () => {
+      anim.cancel();
+      // Sin transición de ancho: si no, el widget se "encoge" corriendo hacia la derecha después del efecto.
+      container.classList.add('lc-genie');
+      setMinimizedToCube(true);
+      // Tras medir, la burbuja se coloca ya en su sitio (misma fórmula que setMinimizedToCube): evita un cuadro en el lado izquierdo.
+      container.dataset.anchor = 'bottom';
+      container.style.top = 'auto';
+      container.style.right = 'auto';
+      container.style.left = `${onRight ? r.right - 52 : r.left}px`;
+      container.style.bottom = `${window.innerHeight - r.bottom}px`;
+      requestAnimationFrame(() => { cubeTransitioning = false; });
+      // La burbuja aparece con un pequeño "pop"; hasta que termina no se limita su posición (el escalado falsea su tamaño).
+      const pop = container.animate([{ opacity: 0, transform: 'scale(0.5)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 240, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
+      const popDone = () => { genieBusy = false; container.classList.remove('lc-genie'); };
+      pop.onfinish = popDone;
+      pop.oncancel = popDone;
+    };
+    anim.oncancel = () => { genieBusy = false; };
   }
 
   function genieRestore(container) {
     if (!container || genieReduced() || !container.classList.contains('lc-cube-mode')) return setMinimizedToCube(false);
     const r0 = container.getBoundingClientRect();
     const onRight = r0.left + r0.width / 2 > window.innerWidth / 2;
+    genieBusy = true;
     container.classList.add('lc-genie');   // sin transiciones CSS durante el efecto
     setMinimizedToCube(false);
     requestAnimationFrame(() => {
+      // Primero se acomoda dentro de la pantalla con el tamaño real; después se anima.
+      clampWidgetToViewport(container);
       const r1 = container.getBoundingClientRect();
-      const frames = genieFrames(r1.width, r1.height, onRight ? r1.width - 26 : 26).reverse();
-      const anim = container.animate(frames, { duration: 520, easing: 'linear' });
-      anim.onfinish = () => container.classList.remove('lc-genie');
-      anim.oncancel = () => container.classList.remove('lc-genie');
+      const frames = animFrames(r1.width, r1.height, onRight ? r1.width - 26 : 26, onRight).reverse();
+      const anim = container.animate(frames, { duration: 520, easing: animEasing() });
+      const done = () => { container.classList.remove('lc-genie'); genieBusy = false; clampWidgetToViewport(container); };
+      anim.onfinish = done;
+      anim.oncancel = done;
     });
   }
 
@@ -3171,7 +3221,12 @@
     const margin = LC_VIEWPORT_MARGIN;
     const viewportW = Math.max(1, window.innerWidth);
     const viewportH = Math.max(1, window.innerHeight);
-    let rect = widgetEl.getBoundingClientRect();
+    // Medidas de layout (sin transform): el hover o un efecto en curso no deben desplazar el widget.
+    const rect = {
+      left: widgetEl.offsetLeft, top: widgetEl.offsetTop,
+      width: widgetEl.offsetWidth, height: widgetEl.offsetHeight,
+      right: widgetEl.offsetLeft + widgetEl.offsetWidth, bottom: widgetEl.offsetTop + widgetEl.offsetHeight
+    };
     // En monitores estrechos, el CSS reduce el ancho del widget.
     const width = Math.min(rect.width, viewportW - Math.min(margin * 2, viewportW));
     const height = Math.min(rect.height, viewportH - Math.min(margin * 2, viewportH));
@@ -5974,7 +6029,7 @@ container.setAttribute('data-darkreader-ignore', '');
 
     // Un formulario más alto nunca empuja la cabecera fuera de la pantalla.
     // ResizeObserver observa solo el contenedor: no usa mutaciones del contenido.
-    const keepWidgetVisible = () => { if (!cubeTransitioning) clampWidgetToViewport(container); };
+    const keepWidgetVisible = () => { if (!cubeTransitioning && !genieBusy) clampWidgetToViewport(container); };
     container.addEventListener('transitionend', e => {
       if (e.target !== container || e.propertyName !== 'width') return;
       cubeTransitioning = false;
