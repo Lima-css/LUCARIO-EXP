@@ -4268,6 +4268,7 @@
 
   // Identificación del técnico y la contrata compartida entre PEXT FTTH
   // y SOT Generación Mantto. Un teléfono solo se usa si está etiquetado.
+  let tplPhoneCache = null; // último teléfono hallado por texto (evita recorrer el DOM en cada render)
   function tplFtthContactFields(conversationText) {
     const text = String(conversationText || '');
     const clean = (value) => String(value || '').replace(/\s+/g, ' ').trim().toLocaleUpperCase('es-PE');
@@ -4278,15 +4279,31 @@
     // actualmente visible. No confundir con "Teléfono alternativo" ni con el
     // número del canal de WhatsApp de la empresa.
     const readContactPhone = () => {
+      const norm = (t) => String(t || '').trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const valueOf = (label) => {
+        const digits = (label.nextElementSibling?.textContent || '').replace(/\D/g, '');
+        return digits.length >= 9 && digits.length <= 15 ? digits : '';
+      };
       const panel = document.querySelector('.jss184');
-      if (!panel) return '';
-      for (const label of panel.querySelectorAll('.jss191')) {
-        if (label.textContent.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase() !== 'telefono') continue;
-        const raw = (label.nextElementSibling?.textContent || '').trim();
-        const digits = raw.replace(/\D/g, '');
-        if (digits.length >= 9 && digits.length <= 15) return digits;
+      if (panel) {
+        for (const label of panel.querySelectorAll('.jss191')) {
+          if (norm(label.textContent) === 'telefono') { const d = valueOf(label); if (d) return d; }
+        }
       }
-      return '';
+      // Respaldo: los nombres de clase jss cambian entre versiones de Laraigo; se busca la etiqueta
+      // exacta "Teléfono" (no "Teléfono alternativo"). Se limita a 1 consulta por segundo.
+      const now = Date.now();
+      const tk = String(reduxSelectedTicketNum || '');
+      if (tplPhoneCache && tplPhoneCache.tk === tk && now - tplPhoneCache.at < 1000) return tplPhoneCache.value;
+      const widget = document.getElementById('lucario-container');
+      let found = '';
+      for (const el of document.querySelectorAll('div, span, p, label, dt, th, td')) {
+        if (el.children.length || (widget && widget.contains(el)) || norm(el.textContent) !== 'telefono') continue;
+        found = valueOf(el);
+        if (found) break;
+      }
+      tplPhoneCache = { at: now, tk, value: found };
+      return found;
     };
     const labeledRpc = phone ? phone[1].trim().replace(/\s+/g, ' ') : '';
     return {
