@@ -5018,12 +5018,20 @@
     return /^[45][A-Z0-9]{15}$/.test(value)||/^5A[A-F0-9]{13,14}$/.test(value);
   }
 
+  // El CSS de la página SAC (table-layout: fixed; width: 100%...) aplasta las columnas en el espacio angosto
+  // del Autocompletado. Estas reglas van después del CSS de SAC: la tabla toma el ancho de su contenido y el
+  // contenedor se desplaza en horizontal. Si el CSS de SAC no se pudo traer, el resultado es el mismo.
+  const LC_SAC_INLINE_FIX = 'table{table-layout:auto!important;width:max-content!important;min-width:100%!important;max-width:none!important}'
+    + 'col,colgroup{width:auto!important}'
+    + 'th,td{width:auto!important;min-width:0!important;max-width:420px!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}';
+
   function lcSacTableView(host, html, css) {
     const shadow=host.shadowRoot||host.attachShadow({mode:'open'});
     shadow.replaceChildren();
     const style=document.createElement('style');style.textContent=css;
+    const fix=document.createElement('style');fix.textContent=LC_SAC_INLINE_FIX;
     const tpl=document.createElement('template');tpl.innerHTML=html;
-    shadow.append(style,tpl.content);
+    shadow.append(style,fix,tpl.content);
     for(const tr of shadow.querySelectorAll('tbody tr')){
       const failed=/FAILED|FALLIDO|ERROR/i.test(tr.textContent);
       for(const img of tr.querySelectorAll('img')){
