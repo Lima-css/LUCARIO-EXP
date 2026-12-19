@@ -4137,6 +4137,9 @@
     if (!intent.trim()) return null;
     const kind = tplServiceKind(servicio);
 
+    // El submotivo manda: "Generar SOT mantto" no debe perderse por el texto de Servicio
+    // (p. ej. "HFC/SIAC - TRASLADO INTERNO").
+    if (/(?:generar|generacion)(?:\s+de)?(?:\s+sot)?\s+(?:mantto|manto|mantenimiento)/.test(String(sub || ''))) return 'mantto';
     if (/reenvio/.test(intent)) return 'reenvio';
     if (/cambio\s+de\s+plan/.test(intent)) return 'plan';
     if (/cambio\s+de\s+equipo/.test(intent)) return 'equipo';
