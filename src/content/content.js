@@ -5023,7 +5023,8 @@
   // contenedor se desplaza en horizontal. Si el CSS de SAC no se pudo traer, el resultado es el mismo.
   const LC_SAC_INLINE_FIX = 'table{table-layout:auto!important;width:max-content!important;min-width:100%!important;max-width:none!important}'
     + 'col,colgroup{width:auto!important}'
-    + 'th,td{width:auto!important;min-width:0!important;max-width:420px!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}';
+    + 'th{width:auto!important;white-space:nowrap!important}'
+    + 'td{width:auto!important;max-width:0!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}';
 
   function lcSacTableView(host, html, css) {
     const shadow=host.shadowRoot||host.attachShadow({mode:'open'});
