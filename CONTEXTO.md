@@ -1,7 +1,7 @@
 # Lucario EXP · Estado para retomar
 
 - Rama: PRUEBAS. Manifest V3.
-- Último trabajo: el Historial SAC inline en Autocompletado seguía con columnas aplastadas. Ahora el contenedor (host) recibe display:block y overflow-x:auto en línea, y la tabla va dentro de un div con width:max-content.
+- Último trabajo: Historial SAC inline con encabezados en una línea y celdas de 64 px mínimo con elipsis (LC_SAC_INLINE_FIX). Cambio de equipo: la línea de autorización se llama CODIGO DE AUT.; su desplegable solo aparece si el texto es de CAMBIO DE EQUIPO.
 - Archivos: src/content/content.js (lcSacTableView, LC_SAC_INLINE_FIX) y src/content/styles.css.
 - Decisión: la tabla de SAC usa table-layout fixed. Su contenedor debe ser un bloque normal; con width max-content la tabla se estira a 1.000.000 px y parece vacía.
 - Luces de estado: assets/status-light-red16.png y status-light-green16.png a 12 px. assets/status-light-green-glow.png quedó sin uso.

@@ -4199,7 +4199,7 @@
     registro: ['TICKET: {TICKET}', TPL_HEAD + 'REGISTRO DE EQUIPO', 'EQUIPOS REGISTRADOS: ', 'ESTADO: REGISTRADO', TPL_WHO].join('\n'),
     activacion: ['TICKET: {TICKET}', TPL_HEAD + 'ACTIVACION', 'EQUIPOS ACTIVADOS: ', '', 'ESTADO:  ACTIVADO', TPL_WHO].join('\n'),
     plan: ['TICKET: {TICKET}', TPL_HEAD + 'CAMBIO DE PLAN', '', 'EQUIPOS ACTIVOS: ', '', 'EQUIPOS RETIRAR: ', '', 'EQUIPOS INSTALAR: ', '', 'ESTADO: ATENDIDO', TPL_WHO].join('\n'),
-    equipo: ['TICKET: {TICKET}', TPL_HEAD + 'CAMBIO DE EQUIPO', 'EQUIPOS RETIRAR: ', '', 'EQUIPOS INSTALAR: ', '', 'MOTIVO: ', 'ESTADO:  ACTIVADO', 'REALIZADO POR: {ASESOR}'].join('\n'),
+    equipo: ['TICKET: {TICKET}', TPL_HEAD + 'CAMBIO DE EQUIPO', 'EQUIPOS RETIRAR: ', '', 'EQUIPOS INSTALAR: ', '', 'CODIGO DE AUT.: ', 'ESTADO:  ACTIVADO', 'REALIZADO POR: {ASESOR}'].join('\n'),
     mesh: ['TICKET: {TICKET}', TPL_HEAD + 'ACTIVACION MESH', 'SERIE REPETIDOR: ', 'ESTADO: REGISTRADO', TPL_WHO].join('\n'),
     reenvio: ['TICKET: {TICKET}', TPL_HEAD + 'REENVÍO', 'EQUIPOS CON REENVIO DE SEÑAL: ', '', 'CONFORMIDAD:  ATENDIDO', TPL_WHO].join('\n'),
     traslado: ['TICKET: {TICKET}', TPL_HEAD + 'TRASLADO EXTERNO', 'EQUIPOS ACTIVADOS: ', '', 'ESTADO:  ACTIVADO', TPL_WHO].join('\n'),
@@ -5024,7 +5024,7 @@
   const LC_SAC_INLINE_FIX = 'table{table-layout:auto!important;width:max-content!important;min-width:100%!important;max-width:none!important}'
     + 'col,colgroup{width:auto!important}'
     + 'th{width:auto!important;white-space:nowrap!important}'
-    + 'td{width:auto!important;max-width:0!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}';
+    + 'td{width:auto!important;min-width:64px!important;max-width:0!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important}';
 
   function lcSacTableView(host, html, css) {
     const shadow=host.shadowRoot||host.attachShadow({mode:'open'});
@@ -6420,11 +6420,11 @@ container.setAttribute('data-darkreader-ignore', '');
     const host = document.getElementById('lc-template-fields');
     const obs = document.getElementById('shy-obs');
     let box = document.getElementById('lc-simple-aut');
-    const show = key === 'equipo' && lcModes.mode === 'simple' && obs && root && host && LC_AUT_LINE_RE.test(obs.value) && lcCanEditFields(f);
+    const show = key === 'equipo' && lcModes.mode === 'simple' && obs && root && host && /CAMBIO DE EQUIPO/i.test(obs.value) && LC_AUT_LINE_RE.test(obs.value) && lcCanEditFields(f);
     if (!show) { if (box) box.hidden = true; return; }
     if (!box) {
       box = document.createElement('div'); box.id = 'lc-simple-aut'; box.className = 'lc-template-field';
-      const label = document.createElement('label'); label.textContent = 'MOTIVO'; label.htmlFor = 'lc-simple-aut-sel';
+      const label = document.createElement('label'); label.textContent = 'CODIGO DE AUT.'; label.htmlFor = 'lc-simple-aut-sel';
       const sel = document.createElement('select'); sel.className = 'tpl-select'; sel.id = 'lc-simple-aut-sel';
       sel.add(new Option('— Elige una opción —', '')); LC_AUT_OPTIONS.forEach(v => sel.add(new Option(v, v))); sel.add(new Option('Escribir manualmente', '__OTRO'));
       const manual = document.createElement('input'); manual.className = 'lc-auth-input'; manual.id = 'lc-simple-aut-manual'; manual.autocomplete = 'off'; manual.placeholder = 'Escribe el código'; manual.style.textTransform = 'uppercase'; manual.setAttribute('aria-label', 'Código de autorización manual');
@@ -6435,7 +6435,7 @@ container.setAttribute('data-darkreader-ignore', '');
         const form = closureFormsByTicket.get(box.dataset.ticket);
         if (!obsEl || !form || !LC_AUT_LINE_RE.test(obsEl.value)) return;
         const value = sel.value === '__OTRO' ? manual.value.trim().toUpperCase() : sel.value;
-        const text = obsEl.value.replace(LC_AUT_LINE_RE, 'MOTIVO: ' + value);
+        const text = obsEl.value.replace(LC_AUT_LINE_RE, 'CODIGO DE AUT.: ' + value);
         obsEl.value = text; form.obs = text; form.obsEdited = true; form.obsAuto = false; form.obsDirty = true; form.obsEditedAt = Date.now();
         shyApplyTemplateClosure(form, text); shySaveDraft(form); form.updated = Date.now(); shySave(); shyAutoSize(obsEl);
       };
@@ -6597,7 +6597,7 @@ container.setAttribute('data-darkreader-ignore', '');
       if(key==='equipo'&&parts&&/^(?:MOTIVO|CODIGO DE AUT\.?)$/i.test(parts[1])){
         const AUT_OPTIONS=['CAMBIO A DOCSIS 3.0 A 3.1','SOT DE CAMBIO DE EQUIPO'];
         const row=document.createElement('div');row.className='lc-template-field';
-        const title=document.createElement('label');title.textContent='MOTIVO';
+        const title=document.createElement('label');title.textContent='CODIGO DE AUT.';
         const sel=document.createElement('select');sel.className='tpl-select';sel.id='lc-fill-'+index;title.htmlFor=sel.id;
         sel.add(new Option('— Elige una opción —',''));AUT_OPTIONS.forEach(v=>sel.add(new Option(v,v)));sel.add(new Option('Escribir manualmente','__OTRO'));
         const manual=document.createElement('input');manual.className='lc-auth-input';manual.autocomplete='off';manual.placeholder='Escribe el código';manual.style.textTransform='uppercase';manual.setAttribute('aria-label','Código de autorización manual');
