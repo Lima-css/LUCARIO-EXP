@@ -5028,10 +5028,14 @@
   function lcSacTableView(host, html, css) {
     const shadow=host.shadowRoot||host.attachShadow({mode:'open'});
     shadow.replaceChildren();
+    // Estilos en línea del contenedor: ganan al CSS de la página. El scroll es horizontal y la tabla conserva su ancho.
+    host.style.cssText='display:block;width:100%;max-width:100%;min-width:0;overflow-x:auto;overflow-y:visible;';
     const style=document.createElement('style');style.textContent=css;
     const fix=document.createElement('style');fix.textContent=LC_SAC_INLINE_FIX;
+    const box=document.createElement('div');box.style.cssText='display:block;width:max-content;min-width:100%;';
     const tpl=document.createElement('template');tpl.innerHTML=html;
-    shadow.append(style,fix,tpl.content);
+    box.append(tpl.content);
+    shadow.append(style,fix,box);
     for(const tr of shadow.querySelectorAll('tbody tr')){
       const failed=/FAILED|FALLIDO|ERROR/i.test(tr.textContent);
       for(const img of tr.querySelectorAll('img')){
