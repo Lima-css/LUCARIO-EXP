@@ -1629,8 +1629,10 @@
           }
         }
 
-        // 1. Candado de Idempotencia por texto: Si ya se envió en los últimos 60s, devolver éxito cacheado sin reenviar
-        if (recentSentReplies.has(dedupKey)) {
+        // 1. Candado de Idempotencia por texto: Si ya se envió en los últimos 60s, devolver éxito cacheado sin reenviar.
+        // Un envío manual (botón "Consulta adicional · 3 min") no se frena aquí: el usuario decide cuándo repetirlo.
+        // El candado en vuelo (siguiente) sigue evitando dobles envíos simultáneos.
+        if (!forceManual && recentSentReplies.has(dedupKey)) {
           const cached = recentSentReplies.get(dedupKey);
           if (now - cached.timestamp < 60000) {
             postToContentScript('API_REPLY_RESULT', {
