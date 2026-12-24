@@ -6668,7 +6668,8 @@ container.setAttribute('data-darkreader-ignore', '');
         };
         renderRows();
         const add=document.createElement('button');add.type='button';add.className='lc-repeater-series-add';add.textContent='+ Agregar repetidor';add.onclick=()=>{values.push('');renderRows();persistAndUpdate();rowHost.lastElementChild?.querySelector('input')?.focus();};group.append(add);
-        lcModes.entries.push({index,label,multiple:true,state:()=>values.slice(),get:()=>values.map(lcRepeaterFieldText).filter(Boolean).join('\n'),validate:()=>{
+        // multiline: cada repetidor lleva su propia línea "SERIE REPETIDOR: ..."; sin esto solo la primera tenía la etiqueta.
+        lcModes.entries.push({index,label,multiline:true,multiple:true,state:()=>values.slice(),get:()=>values.map(lcRepeaterFieldText).filter(Boolean).map(v=>label+': '+v).join('\n'),validate:()=>{
           const missing=values.findIndex(v=>!String(v||'').trim());
           if(missing>=0){rowHost.children[missing]?.querySelector('input')?.focus();return false;}
           return true;
