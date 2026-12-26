@@ -4376,6 +4376,18 @@
     // El submotivo manda: "Generar SOT mantto" no debe perderse por el texto de Servicio
     // (p. ej. "HFC/SIAC - TRASLADO INTERNO").
     if (/(?:generar|generacion)(?:\s+de)?(?:\s+sot)?\s+(?:mantto|manto|mantenimiento)/.test(String(sub || ''))) return 'mantto';
+    // Lo mismo para los demás submotivos específicos: si el Submotivo lo dice, el Servicio
+    // (p. ej. "HFC/SIAC - TRASLADO EXTERNO") no debe convertirlo en otra plantilla.
+    const subText = String(sub || '');
+    if (/derivacion\s+(?:a\s+)?pext|derivacion\s+a\s+planta\s+externa/.test(subText)) {
+      const tech = tplTech(servicio, sub, full);
+      return tech ? 'pext_' + tech : 'pext_?';
+    }
+    if (/consulta\s+de\s+cintillos?/.test(subText)) {
+      const tech = tplTech(servicio, sub, full);
+      return tech === 'hfc' ? 'cintillo_hfc' : tech === 'ftth' ? 'cintillo_ftth' : 'cintillo_?';
+    }
+    if (/registro\s+(?:de\s+)?(?:mesh|medh|repetidor(?:es)?)/.test(subText)) return kind === 'baja_accesorio' ? 'desactivacion_mesh' : 'mesh';
     if (/reenvio/.test(intent)) return 'reenvio';
     if (/cambio\s+de\s+plan/.test(intent)) return 'plan';
     if (/cambio\s+de\s+equipo/.test(intent)) return 'equipo';
