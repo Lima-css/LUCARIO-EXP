@@ -3982,15 +3982,12 @@
     const conf = Boolean(f && closurePendingConfirmation && closurePendingConfirmation.ticket === f.ticketnum && Date.now() - closurePendingConfirmation.at < 6000 &&
       shyIsComplete(f) && f.state !== 'closing' && f.state !== 'closed');
     if (!conf) closurePendingConfirmation = null;
-    $('shy-confirm').style.display = conf ? 'flex' : 'none';
+    $('shy-confirm').style.display = conf ? 'grid' : 'none';
     $('shy-actions').style.display = conf ? 'none' : 'flex';
-    // La confirmación ya tiene su propia pregunta: ocultar el estado
-    // temporalmente evita mostrar dos veces «¿Cerrar #ticket?».
-    // Al aceptar, cancelar o caducar vuelve a mostrarse el estado normal.
-    $('shy-status').style.display = conf ? 'none' : '';
-    if (conf) {
-      $('shy-confirm-text').textContent = `¿Cerrar #${f.ticketnum}?`;
-    }
+    // La pregunta sale en la línea de estado, sin mover nada: así "Sí" queda justo donde estaba
+    // "Cerrar ya" y se puede cerrar con dos clics en el mismo sitio.
+    $('shy-status').style.display = '';
+    if (conf) $('shy-status').textContent = `¿Cerrar #${f.ticketnum}?`;
 
     shyAutoSize($('shy-obs'));
   }
@@ -4437,13 +4434,19 @@
     if (!current || !f?.ticketnum) return false;
     const name = tplGetName();
     return TPL_DEFS.some(({ key }) =>
-      current === tplBuild(key, f.ticketnum, name).trim()
+      current === tplBuild(key, f.ticketnum, name).trim() || current === tplCompact(tplBuild(key, f.ticketnum, name)).trim()
     );
   }
 
   // Al entrar el ticket, reconoce el tipo (Servicio/Submotivo) y deja la plantilla
   // correspondiente DENTRO del editor. Respeta las ediciones manuales y evita
   // conservar un formato PEXT de una prueba anterior al abrir Reenvío de señal.
+  // La vista previa solo muestra lo completado: sin líneas en blanco ni rótulos vacíos.
+  // Cada línea aparece cuando se llena su campo.
+  function tplCompact(text) {
+    return String(text || '').split('\n').filter(line => line.trim() && !/^[^:\n]{2,45}:\s*$/.test(line)).join('\n');
+  }
+
   function tplAutoFill(f) {
     if (!f || f.motivo === 'irrelevante' || f.obsEdited || f.state === 'closed' || f.state === 'closing') return;
     const isPreviousGenerated = tplIsKnownGeneratedText(f);
@@ -4452,7 +4455,7 @@
     const key = tplResolvedKey(f);
     if (!key) return;
 
-    const text = tplBuild(key, f.ticketnum, name, (key.startsWith('pext_ftth_') || key === 'mantto') ? tplCollectText(f.ticketnum) : '');
+    const text = tplCompact(tplBuild(key, f.ticketnum, name, (key.startsWith('pext_ftth_') || key === 'mantto') ? tplCollectText(f.ticketnum) : ''));
     if (text && text !== f.obs) {
       f.obs = text; f.obsAuto = true; f.obsDirty = true;
       shySaveDraft(f); f.updated = Date.now(); shySave();

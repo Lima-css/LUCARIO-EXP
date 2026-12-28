@@ -547,7 +547,7 @@
 /* Bloques de equipos (EMTA, ONT, Deco, Repetidor): entran en cascada al mostrarse */
 @keyframes lcRowIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 #lc-template-assist .lc-auth-equipment-row:not([hidden]) { animation: lcRowIn 0.35s cubic-bezier(0.32, 0.72, 0, 1) both; }
-#lc-template-assist .lc-eq-addbar .lc-eq-add { animation: lcRowIn 0.35s cubic-bezier(0.32, 0.72, 0, 1) both; }
+#lc-template-assist .lc-eq-addbar .lc-eq-add { animation: lcRowIn 0.35s cubic-bezier(0.32, 0.72, 0, 1) backwards; }
 #lc-template-assist .lc-eq-addbar .lc-eq-add:nth-child(2) { animation-delay: 0.05s; }
 #lc-template-assist .lc-eq-addbar .lc-eq-add:nth-child(3) { animation-delay: 0.1s; }
 #lc-template-assist .lc-eq-addbar .lc-eq-add:nth-child(4) { animation-delay: 0.15s; }
@@ -1912,15 +1912,15 @@ img.lc-ocr-photo-highlight{outline:2px solid #8ee8ff!important;outline-offset:2p
 #lc-toast { transform: translateX(115%); transition: opacity .3s ease, transform .42s cubic-bezier(.32,.72,0,1); }
 #lc-toast.lc-toast-show { transform: none; }
 /* Efecto Dock: el botón bajo el puntero crece y sus vecinos un poco */
-.lucario-widget :is(.lc-tool-row, .lc-eq-addbar, .lc-type-chips) > button { transition: transform .18s cubic-bezier(.32,.72,0,1), background .2s, border-color .2s; transform-origin: bottom center; }
-.lucario-widget :is(.lc-tool-row, .lc-eq-addbar, .lc-type-chips) > button:hover { transform: translateY(-2px) scale(1.12); position: relative; z-index: 2; }
-.lucario-widget :is(.lc-tool-row, .lc-eq-addbar, .lc-type-chips) > button:has(+ button:hover),
-.lucario-widget :is(.lc-tool-row, .lc-eq-addbar, .lc-type-chips) > button:hover + button { transform: scale(1.05); }
-.lucario-widget :is(.lc-tool-row, .lc-eq-addbar, .lc-type-chips) > button:active { transform: scale(.94); }
+.lucario-widget :is(.lc-eq-addbar, .lc-type-chips) > button { transition: transform .18s cubic-bezier(.32,.72,0,1), background .2s, border-color .2s; transform-origin: bottom center; }
+.lucario-widget :is(.lc-eq-addbar, .lc-type-chips) > button:hover { transform: translateY(-2px) scale(1.12); position: relative; z-index: 2; }
+.lucario-widget :is(.lc-eq-addbar, .lc-type-chips) > button:has(+ button:hover),
+.lucario-widget :is(.lc-eq-addbar, .lc-type-chips) > button:hover + button { transform: scale(1.05); }
+.lucario-widget :is(.lc-eq-addbar, .lc-type-chips) > button:active { transform: scale(.94); }
 @media (prefers-reduced-motion: reduce) {
   #lc-auth-modal, #tpl-settings, #lc-sac-panel:popover-open { animation: none; }
   #lc-toast { transition: none; }
-  .lucario-widget :is(.lc-tool-row, .lc-eq-addbar, .lc-type-chips) > button { transition: none; transform: none !important; }
+  .lucario-widget :is(.lc-eq-addbar, .lc-type-chips) > button { transition: none; transform: none !important; }
 }
 
 /* ===== Botones de envío y cierre: fondo translúcido y borde fino (estilo anterior), con color propio ===== */
@@ -1938,3 +1938,8 @@ img.lc-ocr-photo-highlight{outline:2px solid #8ee8ff!important;outline-offset:2p
 .lucario-widget .shy-tpl-actions { grid-template-columns: 1.4fr 1fr; }
 .lucario-widget .shy-tpl-actions #shy-ask { order: 1; }
 .lucario-widget .shy-tpl-actions #shy-copy-tpl { order: 2; }
+
+/* Confirmación de "Cerrar ya": mismo sitio y tamaño; "Sí" queda donde estaba "Cerrar ya" */
+.lucario-widget #shy-confirm { grid-template-columns: 1fr 1fr; gap: 5px; margin: 6px 0 0; padding: 0; border: 0; background: none; box-shadow: none; }
+.lucario-widget #shy-confirm-text { display: none; }
+.lucario-widget #shy-confirm .shy-btn { min-height: 28px; margin: 0; padding: 3px; width: 100%; }
