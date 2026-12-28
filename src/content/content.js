@@ -987,17 +987,6 @@
   }
 
   // Esperar hasta 3.5 segundos a que carguen los mensajes y la caja de texto cuando recién se abre un ticket
-  async function waitForTicketContentToLoad(maxWaitMs = 3500) {
-    const start = Date.now();
-    while (Date.now() - start < maxWaitMs) {
-      if (isConversationBlockedByHSM()) return true;
-      const hasSubmotivo = !!scanScreenForSubmotivo();
-      const hasInput = !!findChatInput();
-      if (hasSubmotivo && hasInput) return true;
-      await sleep(250);
-    }
-    return false;
-  }
 
   // ==========================================================================
   // BLOQUE 6: ANÁLISIS DE IMÁGENES EN CANVAS (TOA VS EQUIPO/CINTILLO)
@@ -2390,100 +2379,6 @@
   // ==============================================================
   // DETECCIÓN Y APERTURA AUTOMÁTICA DE TICKETS EN "Asignados(N)"
   // ==============================================================
-  function getInboxTicketElements() {
-    const asigInfo = getAsignadosColumnInfo();
-
-    if (asigInfo) {
-      const { colLeft, colRight, tabBarBottom, leftColumnContainer } = asigInfo;
-
-      const allLeftEls = Array.from(leftColumnContainer.querySelectorAll('div, li, a, mat-list-item')).filter(el => {
-        if (isElementInOurOverlay(el)) return false;
-        if (el.offsetParent === null) return false;
-        const r = el.getBoundingClientRect();
-
-        if (r.top < tabBarBottom - 3) return false;
-        if (r.top > window.innerHeight - 35) return false;
-        if (r.left < colLeft - 12 || r.left > colRight - 40) return false;
-        if (r.right > colRight + 25) return false;
-
-        if (r.width < 90) return false;
-        if (r.height < 38 || r.height > 155) return false;
-
-        const text = (el.innerText || '').trim();
-        if (text.length < 2 || text.length > 350) return false;
-
-        return true;
-      });
-
-      if (allLeftEls.length > 0) {
-        const pointerEls = allLeftEls.filter(el => {
-          try {
-            return window.getComputedStyle(el).cursor === 'pointer';
-          } catch (e) {
-            return false;
-          }
-        });
-
-        const basePool = pointerEls.length > 0 ? pointerEls : allLeftEls;
-
-        const innerCards = basePool.filter(el => {
-          const rA = el.getBoundingClientRect();
-          const hasTightInnerCard = basePool.some(other => {
-            if (other === el || !el.contains(other)) return false;
-            const rB = other.getBoundingClientRect();
-            return Math.abs(rA.height - rB.height) < 18 && rB.width > rA.width * 0.7;
-          });
-          return !hasTightInnerCard;
-        });
-
-        const sortedByTop = (innerCards.length > 0 ? innerCards : basePool).sort(
-          (a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top
-        );
-
-        const distinctRows = [];
-        for (const item of sortedByTop) {
-          const r = item.getBoundingClientRect();
-          const centerY = r.top + r.height / 2;
-          const alreadyHasRowAtThisY = distinctRows.some(existing => {
-            const er = existing.getBoundingClientRect();
-            const eCenterY = er.top + er.height / 2;
-            return Math.abs(centerY - eCenterY) < 36;
-          });
-          if (!alreadyHasRowAtThisY) {
-            distinctRows.push(item);
-          }
-        }
-
-        if (distinctRows.length > 0) {
-          return distinctRows;
-        }
-      }
-    }
-
-    const candidateSelectors = [
-      'div[class*="conversation-item"]',
-      'div[class*="chat-item"]',
-      'div[class*="ticket-item"]',
-      'div[class*="inbox-item"]',
-      'div[class*="user-item"]',
-      'li[class*="conversation"]',
-      'li[class*="chat"]',
-      'div[role="listitem"]',
-      'div[class*="item_chat"]',
-      'div[class*="itemChat"]'
-    ];
-
-    for (const sel of candidateSelectors) {
-      const list = Array.from(document.querySelectorAll(sel)).filter(
-        el => !isElementInOurOverlay(el) && el.offsetParent !== null
-      );
-      if (list.length > 0) {
-        return list;
-      }
-    }
-
-    return [];
-  }
 
   // ==========================================================================
   // BLOQUE 10: FLUJO DE ATENCIÓN EN 2° PLANO POR API (SALUDO 0s + 5s)
@@ -2874,20 +2769,6 @@
     }
   }
 
-  async function processCurrentOpenTicket(onDone) {
-    if (isDisabledInThisTab) {
-      if (onDone) onDone();
-      return;
-    }
-    const openTkt = getCurrentTicketNumber();
-    const openMeta = getActiveTicketMeta(openTkt);
-    if (openMeta && openMeta.conversationid) {
-      await processTicketInBackgroundViaApi(openMeta);
-      if (onDone) onDone();
-      return;
-    }
-    if (onDone) onDone();
-  }
 
   function updateDetectedPreview(detected, contextStats = null) {
     if (isDisabledInThisTab) return;
@@ -4018,6 +3899,9 @@
       items.push({ num: g.ticketnum, left });
     }
     items.sort((a, b) => a.left - b.left);
+    const signature = items.map(i => i.num + ':' + shyFmt(i.left)).join('|');
+    if (box.dataset.sig === signature) return;
+    box.dataset.sig = signature;
     box.hidden = items.length === 0;
     if (!items.length) { box.replaceChildren(); return; }
     const title = document.createElement('div');
@@ -4117,7 +4001,7 @@
     for (const f of closureFormsByTicket.values()) {
       if (f.state === 'waiting' && f.qStart && now >= f.qStart + CUSTOMER_REPLY_TIMEOUT_MS + CLOSURE_TIMER_MARGIN_MS) shyOnDue(f);
     }
-    shyRender();
+    if (!document.hidden) shyRender(); // con la pestaña oculta no se redibuja; el cierre automático de arriba sigue
   }
 
   function shyScanInterval(f, isSelected) {
@@ -5238,6 +5122,7 @@
         else if (detected === type.value && hits.length === 1) model.value = hits[0];
         if (detected === type.value && hits.length > 1) model.options[0].text = 'Posibles: '+hits.join(' / ');
         inlineSacActions?.update(type);
+        row.lcSyncChips?.();
         syncRole();
       }
       serial.oninput = () => {
@@ -5264,6 +5149,35 @@
         scan.onclick=()=>lcOpenOcr(serial,type.value==='EMTA'?'MAC':type.value?'Serie':'equipo',ua,scan);row.append(scan);
       }
       if(inlineSac)row.append(inlineSac);
+      if (container.dataset.chips) {
+        // Cambio de plan: el tipo se elige con un toque antes de escanear (así el escáner sabe si leer MAC o SN).
+        type.style.display = 'none';
+        const chips = document.createElement('div'); chips.className = 'lc-type-chips'; chips.setAttribute('role','group'); chips.setAttribute('aria-label','Tipo de equipo');
+        for (const [label, value] of [['EMTA','EMTA'],['ONT','ONT'],['Deco','DECO'],['Repetidor','REPETIDOR']]) {
+          const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.dataset.value = value;
+          b.onclick = () => {
+            let next = value;
+            // Deco: el primer toque elige HD si ya hay un EMTA (si no, IPTV); otro toque cambia entre ambos.
+            if (value === 'DECO') {
+              const emta = [...container.parentElement.parentElement.querySelectorAll('.lc-auth-equipment-row')].some(r => r.children[2]?.value === 'EMTA');
+              next = type.value === 'DECO HFC' ? 'DECO IPTV' : type.value === 'DECO IPTV' ? 'DECO HFC' : emta ? 'DECO HFC' : 'DECO IPTV';
+            }
+            type.value = next; type.dispatchEvent(new Event('change', { bubbles: true }));
+          };
+          chips.append(b);
+        }
+        row.lcSyncChips = () => {
+          const deco = type.value.startsWith('DECO');
+          for (const b of chips.children) {
+            const on = b.dataset.value === type.value || (b.dataset.value === 'DECO' && deco);
+            b.setAttribute('aria-pressed', String(on));
+            if (b.dataset.value === 'DECO') b.textContent = type.value === 'DECO HFC' ? 'Deco HD' : type.value === 'DECO IPTV' ? 'Deco IPTV' : 'Deco';
+          }
+          // Sin tipo elegido solo se ven las cuatro opciones.
+          row.classList.toggle('lc-unpicked', !type.value && !serial.value);
+        };
+        row.append(chips); row.lcSyncChips();
+      }
       rows.append(row);
       update();
       return serial;
@@ -5762,12 +5676,35 @@
       if (!txt) { showToast('No hay plantilla para enviar', 'warning'); return; }
       btnSendTpl.disabled = true;
       try {
+        const ticketAtStart = f.ticketnum;
         const ok = await pasteAndSendSingleMessage(txt, null, true);
-        showToast(ok ? 'Plantilla enviada' : 'No se pudo enviar la plantilla', ok ? 'info' : 'warning');
+        if (!ok) { showToast('No se pudo enviar la plantilla', 'warning'); return; }
+        // Tras la plantilla se envía también el aviso de 3 min, solo si se sigue en el mismo chat.
+        const still = String(lcCurrentTicket()) === String(ticketAtStart) && f.state !== 'closing' && f.state !== 'closed';
+        if (!still) { showToast('Plantilla enviada. Cambiaste de chat: el aviso de 3 min no se envió.', 'warning'); return; }
+        const asked = await pasteAndSendSingleMessage(CLOSURE_CONFIRMATION_PROMPT, null, true);
+        if (asked) shyStartTimer(f);
+        showToast(asked ? 'Plantilla y aviso de 3 min enviados' : 'Plantilla enviada, pero falló el aviso de 3 min', asked ? 'info' : 'warning');
       } finally {
         btnSendTpl.disabled = false;
       }
     });
+
+    // Plegar / mostrar el texto de la plantilla (se recuerda en este navegador).
+    const previewToggle = $('lc-preview-toggle');
+    if (previewToggle) {
+      const setPreview = (off) => {
+        previewToggle.setAttribute('aria-expanded', String(!off));
+        const ta = $('shy-obs');
+        if (ta) { ta.classList.toggle('lc-preview-off', off); if (!off) shyAutoSize(ta, true); }
+      };
+      setPreview(localStorage.getItem('lucario_preview_off') === 'true');
+      previewToggle.addEventListener('click', () => {
+        const off = previewToggle.getAttribute('aria-expanded') === 'true';
+        localStorage.setItem('lucario_preview_off', String(off));
+        setPreview(off);
+      });
+    }
 
     const btnAsk = $('shy-ask');
     if (btnAsk) btnAsk.addEventListener('click', async () => {
@@ -6011,12 +5948,13 @@ container.setAttribute('data-darkreader-ignore', '');
               <button type="button" id="lc-rejection-add" class="shy-btn">Guardar</button>
             </div>
           </div>
+          <button type="button" class="lc-preview-toggle" id="lc-preview-toggle" aria-expanded="true" aria-controls="shy-obs">Texto de la plantilla</button>
           <textarea class="shy-obs" id="shy-obs" rows="4" maxlength="1024" placeholder="Plantilla…"></textarea>
           <div class="shy-tpl-actions">
-            <button class="shy-btn shy-btn-send" id="shy-send-tpl" title="Envía la plantilla al chat del técnico">Enviar plantilla</button>
-            <button class="shy-btn shy-btn-copy" id="shy-copy-tpl" title="Copia la plantilla al portapapeles">Copiar plantilla</button>
+            <button class="shy-btn shy-btn-send" id="shy-send-tpl" title="Envía la plantilla y después el aviso de 3 minutos">Enviar plantilla + 3 min</button>
+            <button class="shy-btn shy-btn-copy" id="shy-copy-tpl" title="Copia la plantilla al portapapeles">Copiar</button>
+          <button class="shy-btn shy-btn-ask" id="shy-ask" title="Envía: ¿Tiene alguna consulta adicional? De no responder en 3 min... y empieza el conteo">Consulta · 3 min</button>
           </div>
-          <button class="shy-btn shy-btn-ask" id="shy-ask" title="Envía: ¿Tiene alguna consulta adicional? De no responder en 3 min... y empieza el conteo">Consulta adicional · 3 min</button>
           <div class="shy-status" id="shy-status"></div>
           <div class="shy-actions" id="shy-actions">
             <button class="shy-btn shy-btn-close" id="shy-close">Cerrar ya</button>
@@ -6097,40 +6035,6 @@ container.setAttribute('data-darkreader-ignore', '');
     }
   }
 
-  function renderSubmotivoButtons() {
-    const list = document.getElementById('lc-submotivos-list');
-    if (!list) return;
-    list.innerHTML = '';
-
-    const previews = {
-      reenvio: 'Sin captura TOA: "Enviar captura..." | Con captura: "Un momento"',
-      activaciones: 'Sin captura TOA: "Enviar error..." | Con captura: "Un momento"',
-      cintillos: 'Verifica foto Fat/Tap y núm. cintillos (pide lo que falte)',
-      mesh: 'Con foto: "Un momento" | Sin foto: "Enviar imagen del repetidor"',
-      manto: 'Con video/foto/texto: "Se revisa" | Vacío: "Enviar motivo..."',
-      pext: 'Con fotos: "Se revisa" | Sin fotos: "Enviar evidencias porfavor"'
-    };
-
-    SERVICE_REASON_RULES.forEach((item) => {
-      const btn = document.createElement('button');
-      btn.className = 'lc-submotivo-btn';
-      btn.dataset.id = item.id;
-      btn.title = previews[item.id] || item.defaultQuestion;
-
-      btn.innerHTML = `
-        <div class="lc-btn-top">
-          <b>${item.name}</b>
-        </div>
-      `;
-
-      btn.addEventListener('click', () => {
-        const detected = scanScreenForSubmotivo();
-        safeSendTwoStepSmartReply(item, detected, false);
-      });
-
-      list.appendChild(btn);
-    });
-  }
 
   function showToast(message, type = "info") {
     let toast = document.getElementById('lc-toast');
@@ -6279,6 +6183,20 @@ container.setAttribute('data-darkreader-ignore', '');
     });
   }
 
+  // Cambio de plan: muestra qué dato se leyó, para detectar un error de un vistazo.
+  function lcScanNote(job, chosen) {
+    const row = job.input.closest('.lc-auth-equipment-row');
+    if (!row?.lcSyncChips) return;
+    row.querySelector('.lc-scan-note')?.remove();
+    const note = document.createElement('div'); note.className = 'lc-scan-note';
+    const isMac = (v) => /^[0-9A-F]{12}$/.test(String(v).replace(/[:.-]/g, ''));
+    const label = document.createElement('span');
+    label.textContent = `Leído: ${isMac(chosen) ? 'MAC' : 'SN'}${job.ua?.value && !job.ua.hidden ? ' y UA' : ''}`;
+    note.append(label);
+    job.input.addEventListener('input', (e) => { if (e.isTrusted) note.remove(); });
+    row.append(note);
+  }
+
   function lcApplySilentOcr(job, result) {
     if (!lcOcrCurrent(job) || !result?.ok) return false;
     const { kind, value } = result;
@@ -6318,6 +6236,7 @@ container.setAttribute('data-darkreader-ignore', '');
       job.ua.value = String(result.ua);
       job.ua.dispatchEvent(new Event('input', { bubbles: true }));
     }
+    lcScanNote(job, chosen);
     return true;
   }
 
@@ -6704,6 +6623,7 @@ container.setAttribute('data-darkreader-ignore', '');
         const box=document.createElement('div');box.id='lc-tpl-gear-'+index+(/retirar/i.test(label)?'-remove':'');
         // Cambio de plan usa la distribución simple (serie + 🎯, Quitar a todo el ancho), sin EMTA/ONT ni Deco/Repetidor.
         if(['activacion','reenvio','traslado','traslado_interno'].includes(key)&&!/retirar/i.test(label))box.dataset.layout='plantillas';
+        if(key==='plan')box.dataset.chips='1';
         box.dataset.addLabel=/retirar/i.test(label)?'+ Agregar retiro':/instalar/i.test(label)?'+ Agregar instalación':'+ Agregar equipo';group.append(box);host.append(group);
         const list=authEquipmentList(box,catalog,true,true);list.reset();
         const rows=()=>[...box.querySelectorAll('.lc-auth-equipment-row')];
