@@ -1730,6 +1730,11 @@
           inFlightReplies.delete(dedupKey);
         }
         console.info('[LUCARIO-TIEMPO] API respuesta:', Date.now() - tReply, 'ms · estado', res.status, res.reason || '');
+        if (!(res.ok && (!res.data || res.data.error !== true))) {
+          // Diagnóstico: solo el texto de error del servidor (sin contenido del chat).
+          const why = String((res.data && (res.data.message || res.data.error_message || res.data.Message)) || '').slice(0, 160);
+          console.warn('[LUCARIO-TIEMPO] respuesta no válida:', res.status, res.reason || '', why);
+        }
 
         const ok = res.ok && (!res.data || res.data.error !== true);
         // Resultado incierto (timeout): no liberar el candado de etapa, para no reenviar.
