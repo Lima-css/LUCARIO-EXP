@@ -1,13 +1,14 @@
 # Lucario EXP · Estado para retomar
 
-- Rama: PRUEBAS. Manifest V3. Último commit confirmado: 14fca27.
-- Cambios locales sin confirmar:
-  - Deco HFC/FTTH: en filas de deco la serie manda. M = DECO HFC (pide UA); otra = DECO IPTV. Aplica aunque el tipo se fijara con "+ Deco" o fichas. Archivo: src/content/content.js (decoKindFromSerial, addRow > update).
-  - Cierre instantáneo: el ticket sale de la bandeja y el chat se deselecciona antes de la API; si falla, se resincroniza. Archivo: src/bridges/page-bridge.js (CLOSE_TICKET, hideClosedTicketLocally).
-  - Plantilla + 3 min: el timeout de envío ya no reenvía por XHR (causaba mensaje duplicado y ruta DOM lenta). Resultado incierto: no reintenta. Timeouts: puente 15 s, panel 17 s. Archivos: page-bridge.js (apiPostJson, SEND_API_REPLY), content.js (sendMessageViaApi).
-  - Registro de tiempos en consola: [LUCARIO-TIEMPO] (plantilla, aviso 3 min, API).
-- Pruebas: node --check OK en ambos. Deco en simulador con Playwright: OK. Cierre y envío con arnés Node (puente simulado, sin Laraigo): OK; incluido servidor colgado (1 llamada, sin XHR, incierto a 15 s).
-- Sin probar en Laraigo real: cierre, plantilla y 3 min.
-- Pendiente: medir en Laraigo con la consola abierta y leer los [LUCARIO-TIEMPO]. Si la API tarda ~20 s, el cuello de botella es el servidor.
-- Decisión pendiente: adelantar la clasificación al elegir motivo, para que "Cerrar ya" haga una sola llamada.
+- Rama: PRUEBAS. Manifest V3. Último commit: 2a2a58b.
+- Confirmado en Laraigo real: el cierre es inmediato.
+- Confirmado en Laraigo real (tiempos): envío normal ~1 s (API 600 ms + plantilla + aviso). Demoras de ~15 s ocurren cuando el servidor no responde (TIMEOUT).
+- Plantilla + 3 min y Consulta · 3 min: envío por la caja del chat (domFirst), en ese orden; la cuenta de 3 min empieza al final. Archivo: src/content/content.js (pasteAndSendSingleMessage, domFirst).
+- Deco HFC/FTTH: M = DECO HFC (pide UA); otra = DECO IPTV. Archivo: src/content/content.js (decoKindFromSerial).
+- Cierre instantáneo: el ticket sale de la bandeja antes de la API; si falla, se resincroniza. Archivo: src/bridges/page-bridge.js (CLOSE_TICKET).
+- Log de diagnóstico: [LUCARIO-TIEMPO] (tiempos) y "respuesta no válida" con código y texto de error (sin contenido del chat).
+- Pruebas: node --check OK. Simulador (Playwright): deco, plantilla + 3 min en orden y Consulta · 3 min, un envío cada uno. Cierre en simulador no concluyente (el simulador reemplaza el puente).
+- Pendiente en Laraigo real: confirmar que el envío por caja del chat no se duplica ni cae en otro chat.
+- Pendiente de decisión: reintento automático con el mismo uuid (solo si el servidor descarta duplicados por uuid) y cambiar el timeout de 15 s.
+- Tema laraigo-temas: el fix de login (62f67cd en main) evita marcar el panel de Lucario como tarjeta de login.
 - Commit y push solo cuando se solicite.

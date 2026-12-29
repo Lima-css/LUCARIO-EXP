@@ -1699,7 +1699,7 @@
   }
 
   // Enviar mensaje priorizando la API directa (/api/ticket/reply) para no tocar la caja de texto ni interrumpir al usuario
-  async function pasteAndSendSingleMessage(text, callback, forceManual = false) {
+  async function pasteAndSendSingleMessage(text, callback, forceManual = false, domFirst = false) {
     const norm = normalizeText(text);
     const isGreeting = norm.includes('hola tecnico') || norm.includes('procederemos');
     const currentTkt = getCurrentTicketNumber();
@@ -1718,17 +1718,19 @@
       }
     }
 
-    // 1. Intentar primero envío 100% silencioso por API (sin tocar el input ni el foco del usuario)
-    const apiSentFirst = await sendMessageViaApi(text, null, null, forceManual);
-    if (apiSentFirst === null) {
-      showToast('No se confirmó el envío; revisa el chat antes de reintentar', 'warning');
-      if (callback) callback(false);
-      return false; // No hacer segundo intento DOM cuando el resultado API es incierto.
-    }
-    if (apiSentFirst) {
-      clearWaitingTimerOnTicketDom(getCurrentTicketNumber());
-      if (callback) callback(true);
-      return true;
+    // 1. Envío por API (salvo domFirst: se escribe directamente en la caja del chat, como un clic manual)
+    if (!domFirst) {
+      const apiSentFirst = await sendMessageViaApi(text, null, null, forceManual);
+      if (apiSentFirst === null) {
+        showToast('No se confirmó el envío; revisa el chat antes de reintentar', 'warning');
+        if (callback) callback(false);
+        return false; // No hacer segundo intento DOM cuando el resultado API es incierto.
+      }
+      if (apiSentFirst) {
+        clearWaitingTimerOnTicketDom(getCurrentTicketNumber());
+        if (callback) callback(true);
+        return true;
+      }
     }
 
     // 2. Respaldo por DOM: verificar que el asesor no cambió de conversación.
@@ -5697,14 +5699,14 @@
       try {
         const ticketAtStart = f.ticketnum;
         const tTpl = Date.now();
-        const ok = await pasteAndSendSingleMessage(txt, null, true);
+        const ok = await pasteAndSendSingleMessage(txt, null, true, true);
         console.info('[LUCARIO-TIEMPO] plantilla:', Date.now() - tTpl, 'ms · enviada:', Boolean(ok));
         if (!ok) { showToast('No se pudo enviar la plantilla', 'warning'); return; }
         // Tras la plantilla se envía también el aviso de 3 min, solo si se sigue en el mismo chat.
         const still = String(lcCurrentTicket()) === String(ticketAtStart) && f.state !== 'closing' && f.state !== 'closed';
         if (!still) { showToast('Plantilla enviada. Cambiaste de chat: el aviso de 3 min no se envió.', 'warning'); return; }
         const tAsk = Date.now();
-        const asked = await pasteAndSendSingleMessage(CLOSURE_CONFIRMATION_PROMPT, null, true);
+        const asked = await pasteAndSendSingleMessage(CLOSURE_CONFIRMATION_PROMPT, null, true, true);
         console.info('[LUCARIO-TIEMPO] aviso 3 min:', Date.now() - tAsk, 'ms · enviado:', Boolean(asked));
         if (asked) shyStartTimer(f);
         showToast(asked ? 'Plantilla y aviso de 3 min enviados' : 'Plantilla enviada, pero falló el aviso de 3 min', asked ? 'info' : 'warning');
@@ -5737,7 +5739,7 @@
       btnAsk.disabled = true;
       try {
         const ticketAtStart = f.ticketnum;
-        const ok = await pasteAndSendSingleMessage(CLOSURE_CONFIRMATION_PROMPT, null, true);
+        const ok = await pasteAndSendSingleMessage(CLOSURE_CONFIRMATION_PROMPT, null, true, true);
         if (ok && f.ticketnum === ticketAtStart) shyStartTimer(f);
         else showToast('No se pudo enviar el aviso', 'warning');
       } finally {
