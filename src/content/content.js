@@ -719,13 +719,16 @@
 
     const reqId = 'req_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
     return new Promise((resolve) => {
+      // Mayor que el timeout del puente (15 s) para recibir su respuesta antes que esta.
       const timer = setTimeout(() => {
         pendingBridgeRequests.delete(reqId);
         resolve(null); // Estado desconocido: la API podria haber enviado pese al timeout.
-      }, 9500);
+      }, 17000);
 
       pendingBridgeRequests.set(reqId, (res) => {
         clearTimeout(timer);
+        // Resultado incierto (timeout del servidor): no reintentar por DOM ni reenviar.
+        if (res && res.uncertain) return resolve(null);
         const ok = Boolean(res && res.ok);
         if (ok && ticketMeta.ticketnum) {
           clearWaitingTimerOnTicketDom(ticketMeta.ticketnum);
@@ -5037,6 +5040,10 @@
       }
       container.append(bar);
     }
+    // Deco: serie que empieza con M = HFC (pide UA); cualquier otra serie = FTTH (IPTV).
+    function decoKindFromSerial(id) {
+      return /^M/.test(id) ? 'DECO HFC' : 'DECO IPTV';
+    }
     function suggest(raw) {
       const id = authIdentifier(raw);
       const mac = id.replace(/[:.\s-]/g,'');
@@ -5105,11 +5112,18 @@
       Object.keys(types).forEach(k => type.add(new Option(k,k)));
       let pinned = false;
       function update() {
-        const [detected,hits] = suggest(serial.value);
+        let [detected,hits] = suggest(serial.value);
         const zte = authRepeaterModel(serial.value);
+        const decoId = authIdentifier(serial.value);
         if (zte) {
           if (type.value !== 'REPETIDOR') pinned = false;
           type.value = 'REPETIDOR';
+        } else if (type.value.startsWith('DECO') && decoId) {
+          // En una fila de deco la serie manda, aunque el tipo se haya elegido a mano (+ Deco o fichas).
+          const kind = decoKindFromSerial(decoId);
+          if (kind !== detected) hits = [];
+          detected = kind;
+          type.value = kind;
         } else if (!pinned) {
           type.value = detected;
         }
@@ -5682,12 +5696,16 @@
       btnSendTpl.disabled = true;
       try {
         const ticketAtStart = f.ticketnum;
+        const tTpl = Date.now();
         const ok = await pasteAndSendSingleMessage(txt, null, true);
+        console.info('[LUCARIO-TIEMPO] plantilla:', Date.now() - tTpl, 'ms · enviada:', Boolean(ok));
         if (!ok) { showToast('No se pudo enviar la plantilla', 'warning'); return; }
         // Tras la plantilla se envía también el aviso de 3 min, solo si se sigue en el mismo chat.
         const still = String(lcCurrentTicket()) === String(ticketAtStart) && f.state !== 'closing' && f.state !== 'closed';
         if (!still) { showToast('Plantilla enviada. Cambiaste de chat: el aviso de 3 min no se envió.', 'warning'); return; }
+        const tAsk = Date.now();
         const asked = await pasteAndSendSingleMessage(CLOSURE_CONFIRMATION_PROMPT, null, true);
+        console.info('[LUCARIO-TIEMPO] aviso 3 min:', Date.now() - tAsk, 'ms · enviado:', Boolean(asked));
         if (asked) shyStartTimer(f);
         showToast(asked ? 'Plantilla y aviso de 3 min enviados' : 'Plantilla enviada, pero falló el aviso de 3 min', asked ? 'info' : 'warning');
       } finally {

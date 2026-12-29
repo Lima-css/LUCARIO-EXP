@@ -1107,7 +1107,7 @@
    * Ejecuta peticiones POST directas a la API de la plataforma sin restricciones de CORS.
    * Incorpora AbortController (timeout de 9.5s), invalidación de token en 401 y respaldo por XHR.
    */
-  async function apiPostJson(endpointPath, payloadObj, isFromBackground = true) {
+  async function apiPostJson(endpointPath, payloadObj, isFromBackground = true, opts = {}) {
     tryDiscoverTokenFromStorage();
     if (!capturedBearerToken) {
       return { ok: false, status: 0, data: null, reason: 'NO_BEARER_TOKEN' };
@@ -1120,7 +1120,8 @@
     const bodyString = JSON.stringify(payloadObj);
 
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timeoutId = controller ? setTimeout(() => controller.abort(), 9500) : null;
+    let timedOut = false;
+    const timeoutId = controller ? setTimeout(() => { timedOut = true; controller.abort(); }, opts.timeoutMs || 9500) : null;
 
     try {
       const fetchOpts = {
@@ -1152,6 +1153,10 @@
       return { ok: res.ok, status: res.status, data };
     } catch (fetchErr) {
       if (timeoutId) clearTimeout(timeoutId);
+      // Timeout propio en un envío: el servidor pudo procesarlo. No reenviar (evita mensajes duplicados).
+      if (timedOut && opts.uncertainOnTimeout) {
+        return { ok: false, status: 408, data: null, reason: 'TIMEOUT', uncertain: true };
+      }
       return new Promise((resolve) => {
         try {
           const xhr = new XMLHttpRequest();
@@ -1714,18 +1719,21 @@
         };
 
         const replyEndpoint = _k('L2FwaS90aWNrZXQvcmVwbHk='); // /api/ticket/reply
-        const replyPromise = apiPostJson(replyEndpoint, replyBody, true);
+        const replyPromise = apiPostJson(replyEndpoint, replyBody, true, { uncertainOnTimeout: true, timeoutMs: 15000 });
         inFlightReplies.set(dedupKey, replyPromise);
 
         let res;
+        const tReply = Date.now();
         try {
           res = await replyPromise;
         } finally {
           inFlightReplies.delete(dedupKey);
         }
+        console.info('[LUCARIO-TIEMPO] API respuesta:', Date.now() - tReply, 'ms · estado', res.status, res.reason || '');
 
         const ok = res.ok && (!res.data || res.data.error !== true);
-        if (!ok && !forceManual) {
+        // Resultado incierto (timeout): no liberar el candado de etapa, para no reenviar.
+        if (!ok && !forceManual && !res.uncertain) {
           // Liberar candado si la red falló para permitir reintento legítimo
           if (isGreetingMsg) {
             if (convId) sentGreetingsByConv.delete(convId);
@@ -1916,6 +1924,7 @@
         postToContentScript('API_REPLY_RESULT', {
           requestId,
           ok,
+          uncertain: Boolean(res.uncertain),
           status: res.status,
           data: res.data,
           ticketnum: tNum,
@@ -1962,7 +1971,12 @@
     // Cada paso se envía UNA sola vez (sin reintento automático) para no cerrar dos veces.
     // ------------------------------------------------------------------------
     if (action === 'CLOSE_TICKET') {
-      const reply = (extra) => postToContentScript('CLOSE_TICKET_RESULT', Object.assign({ requestId }, extra));
+      let hiddenLocally = false;
+      const reply = (extra) => {
+        // Si el ticket se ocultó antes de la API y el cierre falló, resincronizar la bandeja con el servidor.
+        if (hiddenLocally && !(extra && extra.ok)) scheduleImmediateAssignedPoll(300);
+        return postToContentScript('CLOSE_TICKET_RESULT', Object.assign({ requestId }, extra));
+      };
       let convIdLock = null;
       try {
         tryDiscoverTokenFromStorage();
@@ -1990,6 +2004,48 @@
         if (closingByConv.has(convId)) return reply({ ok: false, reason: 'ALREADY_CLOSING' });
         closingByConv.add(convId);
         convIdLock = convId;
+
+        // Cierre instantáneo en pantalla: retirar el ticket de la bandeja y deseleccionar el chat
+        // ANTES de esperar a la API. Si el cierre falla, reply() vuelve a sincronizar la bandeja.
+        const hideClosedTicketLocally = () => {
+          try {
+            const store = getReduxStore();
+            try {
+              const st0 = store?.getState?.();
+              const tl = st0?.inbox?.ticketList;
+              const uid0 = st0?.inbox?.agentSelected?.userid;
+              if (tl && Array.isArray(tl.data) && uid0) {
+                const isT = (x) => x && (
+                  String(x.ticketnum || '').trim() === String(tNum).trim() ||
+                  Number(x.conversationid) === Number(convId)
+                );
+                if (tl.data.some(isT)) {
+                  const rest = tl.data.filter((x) => !isT(x));
+                  const prevCount = Number(tl.count);
+                  store.dispatch({
+                    type: 'inbox/GET_TICKETS_SUCCESS',
+                    payload: {
+                      key: `UFN_CONVERSATION_SEL_TICKETSBYUSER_${uid0}`,
+                      data: rest,
+                      count: Number.isFinite(prevCount) && prevCount > 0 ? prevCount - 1 : rest.length
+                    }
+                  });
+                }
+              }
+            } catch (e0) { }
+            // Solo se deselecciona si sigue seleccionado el mismo ticket: nunca otro que el agente abrió.
+            const selected = store?.getState?.()?.inbox?.ticketSelected;
+            if (selected && Number(selected.conversationid) === Number(convId) &&
+                String(selected.ticketnum || '').trim() === String(tNum).trim()) {
+              store.dispatch({ type: 'inbox/RESET_SELECT_TICKET', payload: null });
+              console.info('[LUCARIO] Panel del ticket cerrado deseleccionado');
+            }
+          } catch (err) {
+            console.warn('[LUCARIO] No se pudo deseleccionar el panel:', err);
+          }
+        };
+        hideClosedTicketLocally();
+        hiddenLocally = true;
 
         const classificationId = classification === 'efectivo' ? 879 : 880;
         const motivoApi = motivo === 'completado' ? 'Resuelto' : 'Irrelevante';
@@ -2059,44 +2115,7 @@
 
         closedByConv.set(convId, Date.now());
         cachedAssignedTicketsMap.delete(tNum);
-        // La API confirmó el cierre. Descartar solo la conversación cerrada
-        // si continúa seleccionada; nunca cerrar otra que el agente abrió entretanto.
-        try {
-          const store = getReduxStore();
-          // LUCARIO v2.2: se retira el ticket de la bandeja ANTES de cerrar el chat, en el mismo instante,
-          // sin esperar a la consulta al servidor (la sincronización real llega después y lo confirma).
-          try {
-            const st0 = store?.getState?.();
-            const tl = st0?.inbox?.ticketList;
-            const uid0 = st0?.inbox?.agentSelected?.userid;
-            if (tl && Array.isArray(tl.data) && uid0) {
-              const isT = (x) => x && (
-                String(x.ticketnum || '').trim() === String(tNum).trim() ||
-                Number(x.conversationid) === Number(convId)
-              );
-              if (tl.data.some(isT)) {
-                const rest = tl.data.filter((x) => !isT(x));
-                const prevCount = Number(tl.count);
-                store.dispatch({
-                  type: 'inbox/GET_TICKETS_SUCCESS',
-                  payload: {
-                    key: `UFN_CONVERSATION_SEL_TICKETSBYUSER_${uid0}`,
-                    data: rest,
-                    count: Number.isFinite(prevCount) && prevCount > 0 ? prevCount - 1 : rest.length
-                  }
-                });
-              }
-            }
-          } catch (e0) { }
-          const selected = store?.getState?.()?.inbox?.ticketSelected;
-          if (selected && Number(selected.conversationid) === Number(convId) &&
-              String(selected.ticketnum || '').trim() === String(tNum).trim()) {
-            store.dispatch({ type: 'inbox/RESET_SELECT_TICKET', payload: null });
-            console.info('[LUCARIO] Panel del ticket cerrado deseleccionado');
-          }
-        } catch (err) {
-          console.warn('[LUCARIO] No se pudo deseleccionar el panel:', err);
-        }
+        // La API confirmó el cierre: la bandeja ya se retiró de forma optimista (hideClosedTicketLocally).
         reconcileClosedTicketInRedux(tNum, convId);
         reply({ ok: true, ticketnum: tNum, conversationid: convId, classification, motivo });
       } catch (err) {
