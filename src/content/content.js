@@ -3650,7 +3650,18 @@
 
       f.state = 'closing'; f.msg = '';
       shyRender();
-      const res = await closeTicketViaBridge(meta, f.classification, f.motivo, String(f.obs).trim(), f.classifiedAs === f.classification);
+      // Reintento automático solo ante error de red o timeout. Si ya quedó clasificado, no se repite la clasificación.
+      const retryDelays = [2000, 5000];
+      let res = null, skipClassify = f.classifiedAs === f.classification;
+      for (let attempt = 0; ; attempt++) {
+        res = await closeTicketViaBridge(meta, f.classification, f.motivo, String(f.obs).trim(), skipClassify);
+        if (res && res.ok) break;
+        const retryable = res && (res.reason === 'NETWORK_ERROR' || res.reason === 'TIMEOUT');
+        if (!retryable || attempt >= retryDelays.length) break;
+        if (res.classified) skipClassify = true;
+        f.msg = `Reintentando cierre (${attempt + 2}/${retryDelays.length + 1})…`; shyRender();
+        await new Promise((r) => setTimeout(r, retryDelays[attempt]));
+      }
       if (res && res.ok) {
         f.state = 'closed';
         f.msg = auto ? 'Cerrado solo' : 'Cerrado';
