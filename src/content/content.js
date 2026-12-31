@@ -751,7 +751,7 @@
     });
   }
 
-  function fetchConversationDetailsViaBridge(conversationid, personid, ticketnum = null) {
+  function fetchConversationDetailsViaBridge(conversationid, personid, ticketnum = null, timeoutMs = 6500) {
     if (!conversationid) return Promise.resolve({ ok: false, interactions: [], person: null });
 
     const reqId = 'fetch_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
@@ -766,7 +766,7 @@
             apiPersonByConvId.get(Number(conversationid)) ||
             null
         });
-      }, 6500);
+      }, timeoutMs);
 
       pendingBridgeRequests.set(reqId, (res) => {
         clearTimeout(timer);
@@ -3412,6 +3412,7 @@
     if (!f.motivo) m.push('cierre');
     if (!String(f.obs || '').trim()) m.push('plantilla');
     if (f.motivo === 'irrelevante' && !String(f.rejectionReason || '').trim()) m.push('motivo de rechazo');
+    if (String(f.obs || '').length > 1024) m.push('plantilla demasiado larga');
     return m;
   }
   function shyIsComplete(f) { return shyMissing(f).length === 0 && String(f.obs).length <= 1024; }
@@ -3609,11 +3610,11 @@
     });
   }
 
-  async function shyFetchAndAnalyze(f) {
+  async function shyFetchAndAnalyze(f, timeoutMs) {
     const meta = apiTicketsByTicketNum.get(f.ticketnum);
     if (!meta || !f.conversationid) return false;
     f.lastScan = Date.now();
-    const res = await fetchConversationDetailsViaBridge(f.conversationid, meta.personid, f.ticketnum);
+    const res = await fetchConversationDetailsViaBridge(f.conversationid, meta.personid, f.ticketnum, timeoutMs);
     if (res && res.ok && Array.isArray(res.interactions) && res.interactions.length > 0) {
       shyAnalyze(f, res.interactions);
       return true;
@@ -3632,12 +3633,16 @@
     try {
       if (auto) {
         // Última comprobación con datos frescos: si respondió, NO se cierra.
-        const verified = await shyFetchAndAnalyze(f);
+        const verified = await shyFetchAndAnalyze(f, 15000);
         if (!verified) {
-          f.state = 'expired';
-          f.msg = 'No se pudo verificar respuesta del técnico';
-          return; // Nunca cerrar sin consultar de nuevo al servidor.
+          // Nunca cerrar sin consultar al servidor: se reintenta a los 2 s, 5 s y luego cada 10 s.
+          if (f.state !== 'waiting' || f.cancelled) return;
+          f.verifyTries = (f.verifyTries || 0) + 1;
+          if (f.verifyTries > 40) { f.state = 'error'; f.msg = 'Sin respuesta del servidor. Revisa el chat y cierra'; return; }
+          f.verifyRetryAt = Date.now() + (f.verifyTries === 1 ? 2000 : f.verifyTries === 2 ? 5000 : 10000);
+          return;
         }
+        f.verifyTries = 0; f.verifyRetryAt = 0;
         if (f.state !== 'waiting' || f.cancelled || !f.qStart) return;
         if (Date.now() < f.qStart + CUSTOMER_REPLY_TIMEOUT_MS + CLOSURE_TIMER_MARGIN_MS) return;
       }
@@ -3756,6 +3761,7 @@
       case 'waiting': {
         const left = f.qStart + CUSTOMER_REPLY_TIMEOUT_MS + CLOSURE_TIMER_MARGIN_MS - now;
         if (f.cancelled) return `Cancelado · ${shyFmt(left)}`;
+        if (left <= 0 && !miss.length) return f.verifyTries ? 'Sin respuesta del servidor · reintentando…' : 'Verificando y cerrando…';
         return miss.length ? ` ${shyFmt(left)} · falta: ${miss.join(', ')}` : ` ${shyFmt(left)} · cierra solo`;
       }
       case 'replied': return 'Respondió · no se cierra';
@@ -4012,7 +4018,7 @@
     if (isDisabledInThisTab) { shyRender(); return; }
     const now = Date.now();
     for (const f of closureFormsByTicket.values()) {
-      if (f.state === 'waiting' && f.qStart && now >= f.qStart + CUSTOMER_REPLY_TIMEOUT_MS + CLOSURE_TIMER_MARGIN_MS) shyOnDue(f);
+      if (f.state === 'waiting' && f.qStart && now >= f.qStart + CUSTOMER_REPLY_TIMEOUT_MS + CLOSURE_TIMER_MARGIN_MS && now >= (f.verifyRetryAt || 0)) shyOnDue(f);
     }
     if (!document.hidden) shyRender(); // con la pestaña oculta no se redibuja; el cierre automático de arriba sigue
   }
@@ -5557,6 +5563,7 @@
   function shyStartTimer(f) {
     if (!f || f.state === 'closing' || f.state === 'closed') return;
     f.qStart = Date.now(); f.qSource = 'live'; f.stickyReply = false; f.notifiedDue = false;
+    f.verifyTries = 0; f.verifyRetryAt = 0;
     f.state = 'waiting';
     f.updated = Date.now(); shySave(); shyRender();
   }
